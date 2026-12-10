@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { GarmentUsage } from '../analysis';
 import { CompatIndex } from '../compat';
-import { generateOutfit, pickForPosition, recencyWeight, weatherAllows, type GenerationResult, type GeneratorContext } from '../generator';
+import { generateOutfit, nextForPosition, pickForPosition, recencyWeight, weatherAllows, type GenerationResult, type GeneratorContext } from '../generator';
 import { seededRng } from '../random';
 import { EMPTY_FILTERS, type Garment, type GeneratorFilters, type PositionRole } from '../types';
 import { P, garment, id, makeCatalog, makeWardrobe, occasion } from './fixtures';
@@ -279,6 +279,78 @@ describe('cambiar una sola prenda', () => {
       expect(r2.message).toBe('Ninguna otra prenda de calzado combina con el resto del outfit.');
       expect(r2.details.join(' ')).toContain('no combina con Playa');
     }
+  });
+});
+
+describe('recorrer las opciones de una prenda', () => {
+  const usageOf = (lastWorn: Record<string, string>) => {
+    const usage = new Map<string, GarmentUsage>();
+    for (const [name, date] of Object.entries(lastWorn)) {
+      const gid = id(`g:${name}`);
+      usage.set(gid, {
+        garmentId: gid, shown: 0, strongRejects: 0, weakRejects: 0, weightedRejections: 0, rejectionRate: null, qualified: false,
+        timesWorn: 1, lastWornOn: date, lastWornEver: date, daysSinceUse: 0, recentWears: 0, eligibleDays: 1,
+      });
+    }
+    return usage;
+  };
+  const w = [
+    garment('Camiseta D', 'Camiseta', []),
+    garment('Camiseta B', 'Camiseta', []),
+    garment('Camiseta A', 'Camiseta', []),
+    garment('Camiseta C', 'Camiseta', []),
+    garment('Jeans', 'Jeans', []),
+    garment('Tenis', 'Tenis', []),
+  ];
+  // A nunca se ha usado; luego B, C y D, de la más antigua a la más reciente.
+  const usage = usageOf({ 'Camiseta B': '2026-06-01', 'Camiseta C': '2026-09-01', 'Camiseta D': '2026-09-27' });
+  const top = id(`pos:${P.top}`);
+
+  /** Pulsa el botón n veces desde `start` y devuelve los nombres que salieron. */
+  const press = (start: string, n: number, seed = 1) => {
+    const names: string[] = [];
+    let current = id(`g:${start}`);
+    for (let i = 0; i < n; i++) {
+      const r = nextForPosition(ctx(w, {}, seed, { usage }), [current, id('g:Jeans'), id('g:Tenis')], top, current);
+      if (!r.ok) throw new Error(r.message);
+      current = r.garmentId;
+      names.push(w.find((g) => g.id === current)!.name);
+    }
+    return names;
+  };
+
+  it('va de la que llevas más tiempo sin usar a la más reciente y vuelve a empezar', () => {
+    expect(press('Camiseta B', 5)).toEqual(['Camiseta C', 'Camiseta D', 'Camiseta A', 'Camiseta B', 'Camiseta C']);
+  });
+
+  it('no depende del azar: cada toque da siempre la siguiente', () => {
+    for (let seed = 1; seed <= 20; seed++) expect(press('Camiseta A', 3, seed)).toEqual(['Camiseta B', 'Camiseta C', 'Camiseta D']);
+  });
+
+  it('entre prendas nunca usadas, sigue el orden alfabético', () => {
+    const fresh = [garment('Polo', 'Camiseta', []), garment('Básica', 'Camiseta', []), garment('Jeans', 'Jeans', []), garment('Tenis', 'Tenis', [])];
+    const r = nextForPosition(ctx(fresh), [id('g:Básica'), id('g:Jeans'), id('g:Tenis')], top, id('g:Básica'));
+    expect(r.ok && r.garmentId).toBe(id('g:Polo'));
+    const back = nextForPosition(ctx(fresh), [id('g:Polo'), id('g:Jeans'), id('g:Tenis')], top, id('g:Polo'));
+    expect(back.ok && back.garmentId).toBe(id('g:Básica'));
+  });
+
+  it('solo recorre las que combinan con el resto del outfit', () => {
+    const wardrobe = makeWardrobe();
+    // Con camiseta casual + jeans, en calzado solo combinan tenis y chanclas: alterna entre ellas.
+    const outfit = (foot: string) => [id('g:Camiseta negra'), id('g:Jeans azules'), id(`g:${foot}`)];
+    const r1 = nextForPosition(ctx(wardrobe), outfit('Tenis blancos'), id(`pos:${P.foot}`), id('g:Tenis blancos'));
+    expect(r1.ok && r1.garmentId).toBe(id('g:Chanclas'));
+    const r2 = nextForPosition(ctx(wardrobe), outfit('Chanclas'), id(`pos:${P.foot}`), id('g:Chanclas'));
+    expect(r2.ok && r2.garmentId).toBe(id('g:Tenis blancos'));
+  });
+
+  it('explica cuando no hay otra opción', () => {
+    const wardrobe = makeWardrobe().filter((g) => g.name !== 'Tenis blancos');
+    const current = [id('g:Camisa blanca'), id('g:Pantalón negro'), id('g:Zapatos negros')];
+    const r = nextForPosition(ctx(wardrobe), current, id(`pos:${P.foot}`), id('g:Zapatos negros'));
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.message).toBe('Ninguna otra prenda de calzado combina con el resto del outfit.');
   });
 });
 

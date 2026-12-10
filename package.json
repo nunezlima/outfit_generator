@@ -18,25 +18,25 @@
     "node": ">=20"
   },
   "dependencies": {
-    "@supabase/supabase-js": "^2.118.0",
+    "@supabase/supabase-js": "^2.119.0",
     "dexie": "^4.4.7",
     "dexie-react-hooks": "^4.4.0",
     "jszip": "^3.10.2",
-    "lucide-react": "^1.61.0",
+    "lucide-react": "^1.70.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "react-router-dom": "^7.18.4"
+    "react-router-dom": "^7.18.5"
   },
   "devDependencies": {
-    "@types/node": "^24.19.0",
-    "@types/react": "^19.3.0",
+    "@types/node": "^24.19.4",
+    "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
-    "@vitejs/plugin-react": "^6.1.2",
-    "oxlint": "^1.89.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "oxlint": "^1.96.0",
     "typescript": "~7.0.2",
-    "vite": "^8.3.1",
+    "vite": "^8.4.1",
     "vite-plugin-pwa": "^2.0.0",
-    "vitest": "^5.0.2",
+    "vitest": "^5.1.2",
     "workbox-window": "^7.4.1"
   }
 }

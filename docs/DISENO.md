@@ -267,8 +267,9 @@ Es aleatoriedad **proporcional**: una prenda usada ayer puede salir, solo es
 4. Si nada de lo anterior, mensaje general con las reglas que más bloquearon.
 
 ### Eventos del generador
-- Cada outfit generado → evento `shown`; cambiar una prenda → `reject_strong`;
-  regenerar todo → `reject_weak`.
+- Cada outfit generado → evento `shown`; regenerar todo → `reject_weak`.
+- El botón de cada prenda recorre las opciones en orden (más tiempo sin usar
+  primero) y no registra eventos: recorrer no es rechazar.
 - Se siguen guardando, pero **ya no deciden nada**: cambiar una prenda puede
   ser porque no combinaba o porque había otra mejor, no porque la evites.
 
