@@ -1,9 +1,9 @@
 // Pantalla "Generar": opciones + resultado.
 //
-// Eventos que alimentan el detector de prendas evitadas:
+// Eventos del generador (se guardan, pero el análisis usa lo que te pones):
 //   · outfit generado                 → "shown" para las prendas nuevas
 //   · regenerar con los mismos filtros → "reject_weak" para las no bloqueadas
-//   · cambiar una prenda con su botón  → "reject_strong" para esa prenda
+//   · botón de cada prenda             → nada: solo recorre la lista de opciones
 
 import { useLiveQuery } from 'dexie-react-hooks';
 import { CalendarCheck, Lock, LockOpen, Palette, Plus, RefreshCw, Save, Settings, Shapes, Shirt, Sparkles, TriangleAlert, X } from 'lucide-react';
@@ -16,7 +16,7 @@ import { useGarments, usePerfumes, useUsage } from '../data/hooks';
 import { logEvent } from '../data/repo';
 import { loadSampleData } from '../data/sample';
 import { colorAdvice } from '../domain/colors';
-import { activeOccasion, generateOutfit, pickForPosition, type GenerationFailure, type GeneratorContext, type OutfitItem } from '../domain/generator';
+import { activeOccasion, generateOutfit, nextForPosition, pickForPosition, type GenerationFailure, type GeneratorContext, type OutfitItem } from '../domain/generator';
 import { hasAlternative, nextPerfume, rankLabel, suggestPerfume, type PerfumeContext } from '../domain/perfumes';
 import { PERFUME_CLIMATE_LABELS, type Garment, type Perfume, type PerfumeClimate, type Position } from '../domain/types';
 import { useCatalogIndex } from '../ui/CatalogContext';
@@ -158,15 +158,15 @@ function Generator({ garments }: { garments: Garment[] }) {
     gen.setItems([...next].sort((a, b) => (order.get(a.positionId) ?? 0) - (order.get(b.positionId) ?? 0)));
   };
 
+  // Siguiente opción de la lista (de la que llevas más tiempo sin usar a la
+  // más reciente). Recorrer no es rechazar, así que no registra eventos.
   const change = (item: OutfitItem) => {
-    const r = pickForPosition(ctx, ids, item.positionId, item.garmentId);
+    const r = nextForPosition(ctx, ids, item.positionId, item.garmentId);
     if (!r.ok) {
       setSlotError(r);
       return;
     }
     setSlotError(null);
-    void logEvent('reject_strong', [item.garmentId]);
-    void logEvent('shown', [r.garmentId]);
     setItems(items.map((i) => (i.garmentId === item.garmentId ? { ...i, garmentId: r.garmentId } : i)));
   };
 
@@ -225,7 +225,7 @@ function Generator({ garments }: { garments: Garment[] }) {
                   <button className={`icon-btn${locked ? ' on' : ''}`} aria-pressed={locked} aria-label={locked ? `Desbloquear ${g.name}` : `Bloquear ${g.name}`} title={locked ? 'Bloqueada' : 'Bloquear'} onClick={() => gen.toggleLock(g.id)}>
                     {locked ? <Lock /> : <LockOpen />}
                   </button>
-                  <button className="icon-btn" aria-label={`Cambiar ${g.name}`} title="Cambiar solo esta prenda" onClick={() => change(item)} disabled={locked}>
+                  <button className="icon-btn" aria-label={`Siguiente opción en lugar de ${g.name}`} title="Siguiente opción (de la menos usada a la más reciente)" onClick={() => change(item)} disabled={locked}>
                     <RefreshCw />
                   </button>
                   {isOptional(p) && (
