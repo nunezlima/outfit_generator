@@ -322,9 +322,9 @@ docs/
 
 Cuando algo se bloquea, la app dice qué regla lo impide, p. ej. *“Regla de tipos: Pantalón de vestir + Chanclas no se combinan.”*
 
-**Generador:** filtra (cesto, archivadas, deseleccionadas, estilos del evento, estilo objetivo, clima), elige estructura (superior + inferior, o pieza completa) y llena las posiciones con una búsqueda con retroceso que prueba candidatas en **orden aleatorio ponderado**. El peso favorece lo que no usas hace tiempo (una prenda de ayer sale ~6 veces menos que una olvidada, pero puede salir) y baja un poco las prendas muy rechazadas. Si no hay combinación posible, explica la causa, p. ej. *“No hay calzado disponible con estilo Formal: 2 en el cesto, 3 no son de estilo Formal.”*
+**Generador:** filtra (cesto, archivadas, deseleccionadas, estilos del evento, estilo objetivo, clima), elige estructura (superior + inferior, o pieza completa) y llena las posiciones con una búsqueda con retroceso que prueba candidatas en **orden aleatorio ponderado**. El peso favorece lo que no usas hace tiempo (una prenda de ayer sale ~6 veces menos que una olvidada, pero puede salir). El botón de cada prenda no es aleatorio: **recorre como lista** las que combinan con el resto del outfit, de la que llevas más tiempo sin usar a la más reciente, y al final vuelve a empezar. Si no hay combinación posible, explica la causa, p. ej. *“No hay calzado disponible con estilo Formal: 2 en el cesto, 3 no son de estilo Formal.”*
 
-**Prendas evitadas:** tasa de rechazo = (rechazos fuertes + débiles × 0.25) ÷ veces mostrada, y solo cuenta tras un mínimo de apariciones (5 por defecto). Cambiar una prenda con su botón es un rechazo fuerte; regenerar todo el outfit, uno débil para cada prenda no bloqueada.
+**Prendas evitadas y poco usadas:** se calculan solo con lo que de verdad te pones (botón «Lo usé hoy»): los usos de cada prenda en el periodo de análisis se comparan con los esperados para su grupo (parte superior, calzado…). Lo que cambias o regeneras en el generador no cuenta como rechazo.
 
 **Sin conexión:** todo se lee y escribe en IndexedDB; los cambios esperan en una cola y se envían en orden al volver internet. El *service worker* guarda la app para abrirla sin red.
 

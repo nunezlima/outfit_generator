@@ -553,6 +553,39 @@ export type PickResult = { ok: true; garmentId: UUID } | GenerationFailure;
  */
 export function pickForPosition(ctx: GeneratorContext, currentIds: UUID[], positionId: UUID, replaceId?: UUID): PickResult {
   const prep = prepare(ctx);
+  const found = positionCandidates(prep, currentIds, positionId, replaceId);
+  if (!found.ok) return found;
+  const others = currentIds.filter((id) => id !== replaceId).map((id) => prep.garmentById.get(id)).filter((g): g is Garment => !!g);
+  const previous = new Set<UUID>(replaceId ? [replaceId] : []);
+  const pick = weightedPick(found.candidates, (g) => weightOf(prep, g, others, previous), prep.rng)!;
+  return { ok: true, garmentId: pick.id };
+}
+
+/**
+ * La prenda que sigue a `currentId` en `positionId`, recorriendo como lista
+ * las que combinan con el resto del outfit: de la que llevas más tiempo sin
+ * usar (las nunca usadas primero) a la más reciente. Después de la última
+ * vuelve a la primera. Es determinista: cada toque da la siguiente.
+ */
+export function nextForPosition(ctx: GeneratorContext, currentIds: UUID[], positionId: UUID, currentId: UUID): PickResult {
+  const prep = prepare(ctx);
+  const found = positionCandidates(prep, currentIds, positionId, currentId);
+  if (!found.ok) return found;
+  const lastWorn = (g: Garment) => prep.ctx.usage?.get(g.id)?.lastWornEver ?? '';
+  const byRotation = (a: Garment, b: Garment) =>
+    lastWorn(a).localeCompare(lastWorn(b)) || a.name.localeCompare(b.name, 'es') || a.id.localeCompare(b.id);
+  const ordered = [...found.candidates].sort(byRotation);
+  const current = prep.garmentById.get(currentId);
+  const next = current ? ordered.find((g) => byRotation(g, current) > 0) : undefined;
+  return { ok: true, garmentId: (next ?? ordered[0]).id };
+}
+
+/**
+ * Prendas de `positionId` que pasan los filtros, combinan con el resto del
+ * outfit y no repiten tipo donde no se puede. `replaceId` sale del outfit y
+ * no cuenta como candidata.
+ */
+function positionCandidates(prep: Prepared, currentIds: UUID[], positionId: UUID, replaceId?: UUID): { ok: true; candidates: Garment[] } | GenerationFailure {
   const position = prep.positionById.get(positionId);
   if (!position) return { ok: false, message: 'Esa posición ya no existe.', details: [], hints: [] };
   const others = currentIds.filter((id) => id !== replaceId).map((id) => prep.garmentById.get(id)).filter((g): g is Garment => !!g);
@@ -593,9 +626,7 @@ export function pickForPosition(ctx: GeneratorContext, currentIds: UUID[], posit
     };
   }
 
-  const previous = new Set<UUID>(replaceId ? [replaceId] : []);
-  const pick = weightedPick(compatible, (g) => weightOf(prep, g, others, previous), prep.rng)!;
-  return { ok: true, garmentId: pick.id };
+  return { ok: true, candidates: compatible };
 }
 
 // ─── Diagnóstico ───────────────────────────────────────────────────────────
