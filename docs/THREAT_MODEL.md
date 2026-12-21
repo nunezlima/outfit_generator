@@ -50,7 +50,7 @@ flowchart LR
 
 | # | Amenaza | Control | Cómo se verifica |
 |---|---|---|---|
-| T1 | Un usuario lee o modifica datos de otro conociendo sus id (IDOR) | RLS "solo el dueño" en todas las tablas; políticas en `storage.objects` por carpeta `<user_id>/`; `WITH CHECK` impide cambiar `user_id` | `npm run test:rls` (70 comprobaciones) en CI |
+| T1 | Un usuario lee o modifica datos de otro conociendo sus id (IDOR) | RLS "solo el dueño" en todas las tablas; políticas en `storage.objects` por carpeta `<user_id>/`; `WITH CHECK` impide cambiar `user_id` | `npm run test:rls` (185 comprobaciones) en CI |
 | T2 | Una fila propia apunta a datos de otro usuario | Claves foráneas compuestas `(user_id, id)`; `photo_path` debe empezar con la carpeta del dueño | `npm run test:rls` |
 | T3 | Alguien sin sesión lee o escribe | `revoke all ... from anon` en cada tabla; la función de catálogo no es ejecutable por `anon` | `npm run test:rls` |
 | T4 | Registro de cuentas no autorizado | Registro desactivado en Supabase Auth; la app no tiene pantalla de registro | Configuración del panel (paso 2.2 del README) |
