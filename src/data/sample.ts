@@ -11,7 +11,7 @@ import {
 } from '../domain/sampleData';
 import type { Garment, GarmentEvent, GarmentRule, GarmentType, Outfit, Position, PositionRole, Style, WearLogEntry } from '../domain/types';
 import { getDB, getUserId } from './db';
-import { createPosition, createStyle, createType, deleteGarments, newId, saveRows, softDelete } from './repo';
+import { createPosition, createStyle, createType, currentClosetId, deleteGarments, newId, saveRows, softDelete } from './repo';
 
 const DEFAULT_POSITION_NAMES: Record<PositionRole, string> = {
   top: 'Parte superior',
@@ -67,6 +67,8 @@ export async function loadSampleData(): Promise<number> {
   };
 
   // ── Prendas (con fecha de alta de hace 100 días para que el análisis tenga datos) ──
+  // Van al armario actual (sin armarios todavía, el servidor lo asigna).
+  const closetId = await currentClosetId();
   const created = daysAgo(100).toISOString();
   const byName = new Map<string, Garment>();
   const garments: Garment[] = [];
@@ -93,6 +95,7 @@ export async function loadSampleData(): Promise<number> {
       photo_path: null,
       stats_reset_at: null,
       is_sample: true,
+      ...(closetId ? { closet_id: closetId } : {}),
     };
     garments.push(g);
     byName.set(s.name, g);

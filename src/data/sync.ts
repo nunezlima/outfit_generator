@@ -198,9 +198,13 @@ async function push(): Promise<void> {
           await db.outbox.delete(op.seq!);
         } catch (e2) {
           if (isTransient(e2)) throw e2;
-          await db.transaction('rw', db.outbox, db.failed, async () => {
+          await db.transaction('rw', db.outbox, db.failed, db.meta, async () => {
             await db.failed.add({ ...op, seq: undefined, error: errorText(e2), failedAt: Date.now() } as never);
             await db.outbox.delete(op.seq!);
+            // Un armario que el servidor no dejó eliminar (otro dispositivo le
+            // agregó prendas) ya se quitó aquí: se vuelven a descargar todos
+            // los armarios (son pocos) para que reaparezca con sus prendas.
+            if (op.kind === 'upsert' && op.table === 'closets') await db.meta.delete('cursor:closets');
           });
         }
       }

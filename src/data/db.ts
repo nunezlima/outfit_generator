@@ -9,6 +9,7 @@
 
 import Dexie, { type Table } from 'dexie';
 import type {
+  Closet,
   Garment,
   GarmentEvent,
   GarmentRule,
@@ -21,16 +22,25 @@ import type {
   Preset,
   Style,
   StyleCompat,
+  Trip,
+  TripOutfit,
   TypeRule,
   UserSettings,
   WearLogEntry,
 } from '../domain/types';
 
-/** Tablas que se sincronizan, en orden de dependencias (padres primero). */
+/**
+ * Tablas que se sincronizan, en orden de dependencias (padres primero).
+ * user_settings va justo después de closets: en un dispositivo nuevo, el
+ * armario predeterminado llega antes que las prendas y no se muestra un
+ * momento otro armario.
+ */
 export const SYNC_TABLES = [
   'positions',
   'garment_types',
   'styles',
+  'closets',
+  'user_settings',
   'garments',
   'style_compat',
   'type_rules',
@@ -40,9 +50,10 @@ export const SYNC_TABLES = [
   'occasions',
   'perfumes',
   'outfits',
+  'trips',
+  'trip_outfits',
   'wear_log',
   'garment_events',
-  'user_settings',
 ] as const;
 
 export type TableName = (typeof SYNC_TABLES)[number];
@@ -51,6 +62,7 @@ export interface RowByTable {
   positions: Position;
   garment_types: GarmentType;
   styles: Style;
+  closets: Closet;
   garments: Garment;
   style_compat: StyleCompat;
   type_rules: TypeRule;
@@ -60,6 +72,8 @@ export interface RowByTable {
   occasions: Occasion;
   perfumes: Perfume;
   outfits: Outfit;
+  trips: Trip;
+  trip_outfits: TripOutfit;
   wear_log: WearLogEntry;
   garment_events: GarmentEvent;
   user_settings: UserSettings;
@@ -70,6 +84,7 @@ export const LOCAL_KEY: Record<TableName, string[]> = {
   positions: ['id'],
   garment_types: ['id'],
   styles: ['id'],
+  closets: ['id'],
   garments: ['id'],
   style_compat: ['style_a', 'style_b'],
   type_rules: ['type_a', 'type_b'],
@@ -79,6 +94,8 @@ export const LOCAL_KEY: Record<TableName, string[]> = {
   occasions: ['id'],
   perfumes: ['id'],
   outfits: ['id'],
+  trips: ['id'],
+  trip_outfits: ['id'],
   wear_log: ['id'],
   garment_events: ['id'],
   user_settings: ['user_id'],
@@ -89,6 +106,7 @@ export const REMOTE_CONFLICT: Record<TableName, string> = {
   positions: 'id',
   garment_types: 'id',
   styles: 'id',
+  closets: 'id',
   garments: 'id',
   style_compat: 'user_id,style_a,style_b',
   type_rules: 'user_id,type_a,type_b',
@@ -98,6 +116,8 @@ export const REMOTE_CONFLICT: Record<TableName, string> = {
   occasions: 'id',
   perfumes: 'id',
   outfits: 'id',
+  trips: 'id',
+  trip_outfits: 'id',
   wear_log: 'id',
   garment_events: 'id',
   user_settings: 'user_id',
@@ -139,6 +159,7 @@ export class LocalDB extends Dexie {
   positions!: Table<Position, string>;
   garment_types!: Table<GarmentType, string>;
   styles!: Table<Style, string>;
+  closets!: Table<Closet, string>;
   garments!: Table<Garment, string>;
   style_compat!: Table<StyleCompat, [string, string]>;
   type_rules!: Table<TypeRule, [string, string]>;
@@ -148,6 +169,8 @@ export class LocalDB extends Dexie {
   occasions!: Table<Occasion, string>;
   perfumes!: Table<Perfume, string>;
   outfits!: Table<Outfit, string>;
+  trips!: Table<Trip, string>;
+  trip_outfits!: Table<TripOutfit, string>;
   wear_log!: Table<WearLogEntry, string>;
   garment_events!: Table<GarmentEvent, string>;
   user_settings!: Table<UserSettings, string>;
@@ -181,6 +204,14 @@ export class LocalDB extends Dexie {
       outfit_events: 'id',
       occasions: 'id, event_id',
       perfumes: 'id',
+    });
+    // v3: armarios y viajes. Las prendas guardadas no cambian: las que aún
+    // no traen closet_id simplemente no aparecen en ese índice.
+    this.version(3).stores({
+      closets: 'id, sort_order',
+      garments: 'id, type_id, status, closet_id',
+      trips: 'id',
+      trip_outfits: 'id, trip_id',
     });
   }
 }

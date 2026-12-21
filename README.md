@@ -9,6 +9,8 @@ con Supabase cuando vuelve internet.
 - **Perfume del outfit**: cada ocasión tiene perfumes para calor, templado y frío (principal y secundarios). El clima del perfume se sugiere según el mes y es independiente del de la ropa.
 - **Outfits guardados** con favoritos, etiquetas, fotos tuyas usándolos y aviso de “no disponible”.
 - **Cesto de ropa sucia** automático, **calendario** de lo que te pusiste y **análisis** de prendas evitadas o poco usadas, con un resumen mensual.
+- **Varios armarios** (p. ej. tu casa y la casa de playa): cada prenda vive en uno y la mueves sin copiarla. Armario, Generar, Cesto y Análisis usan el **armario predeterminado** que eliges en *Ajustes*; los outfits guardados, el historial y los viajes ven todos.
+- **Viajes:** arma **Mi maleta** con prendas de todos tus armarios (solo referencias: nada se mueve ni se duplica) y decide en el **Planificador** qué ponerte cada día. También puedes mandar a un viaje un outfit generado o uno guardado.
 - **Respaldo** completo (datos + fotos) en un `.zip`.
 
 > La propuesta de diseño (modelo de datos, esquema y lógica del generador) está en [`docs/DISENO.md`](docs/DISENO.md).
@@ -334,7 +336,9 @@ Cuando algo se bloquea, la app dice qué regla lo impide, p. ej. *“Regla de ti
 
 **Sin conexión:** todo se lee y escribe en IndexedDB; los cambios esperan en una cola y se envían en orden al volver internet. El *service worker* guarda la app para abrirla sin red.
 
-Detalle completo en [`docs/DISENO.md`](docs/DISENO.md).
+**Armarios y viajes:** cada prenda guarda en qué armario está, y la base lo garantiza aunque una versión anterior de la app no lo envíe. Una maleta es una lista de referencias a prendas. Ni quitar una prenda de la maleta, ni moverla de armario, ni borrar un viaje borra prendas.
+
+Detalle completo en [`docs/DISENO.md`](docs/DISENO.md) y, para armarios y viajes, en [`docs/ARMARIOS_Y_VIAJES.md`](docs/ARMARIOS_Y_VIAJES.md).
 
 ---
 

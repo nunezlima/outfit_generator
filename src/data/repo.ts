@@ -6,11 +6,14 @@
 // también se enteren.
 // ═══════════════════════════════════════════════════════════════════════════
 
+import { closetIdOf, normalizeClosetDraft, resolveCurrentCloset, sortClosets, validateCloset, type ClosetDraft } from '../domain/closets';
 import { orderedPair } from '../domain/compat';
 import { todayISO } from '../domain/dates';
 import { applyWash, applyWear } from '../domain/laundry';
 import { withoutPerfume } from '../domain/perfumes';
+import { clampOutfitDays, normalizeTripDraft, removeFromTrip, TRIP_OUTFIT_NAME_MAX, unionIds, validateTrip, type TripDraft } from '../domain/trips';
 import type {
+  Closet,
   EventKind,
   Garment,
   GarmentRule,
@@ -24,7 +27,10 @@ import type {
   Position,
   Preset,
   Style,
+  Trip,
+  TripOutfit,
   UserPrefs,
+  UserSettings,
   UUID,
   WearLogEntry,
 } from '../domain/types';
@@ -71,8 +77,14 @@ function baseRow() {
 
 export type GarmentDraft = Pick<Garment, 'name' | 'type_id' | 'style_ids' | 'color' | 'warmth' | 'climate' | 'wash_after_uses' | 'status' | 'notes'>;
 
-export async function createGarment(draft: GarmentDraft, photo?: Blob | null): Promise<Garment> {
+/**
+ * Crea una prenda en `closetId` (o, si no se indica o ya no existe, en el
+ * armario actual). Sin armarios todavía (el servidor aún no tiene la
+ * migración) no se manda `closet_id`: el servidor lo asigna.
+ */
+export async function createGarment(draft: GarmentDraft, photo?: Blob | null, closetId?: UUID | null): Promise<Garment> {
   const id = newId();
+  const closet = await closetForNewGarment(closetId);
   const photo_path = photo ? await storeNewPhoto('garments', `${id}-${Date.now()}`, photo) : null;
   const g: Garment = {
     ...baseRow(),
@@ -84,6 +96,7 @@ export async function createGarment(draft: GarmentDraft, photo?: Blob | null): P
     photo_path,
     stats_reset_at: null,
     is_sample: false,
+    ...(closet ? { closet_id: closet } : {}),
   };
   await saveRows('garments', [g]);
   return g;
@@ -129,6 +142,11 @@ export async function deleteGarments(garments: Garment[]): Promise<void> {
   const ids = new Set(garments.map((g) => g.id));
   const outfits = (await db.outfits.toArray()).filter((o) => o.garment_ids.some((id) => ids.has(id)));
   await saveRows('outfits', outfits.map((o) => ({ ...o, garment_ids: o.garment_ids.filter((id) => !ids.has(id)) })));
+  // También sale de las maletas y de los outfits de los viajes.
+  const trips = (await db.trips.toArray()).filter((t) => t.suitcase_garment_ids.some((id) => ids.has(id)));
+  await saveRows('trips', trips.map((t) => ({ ...t, suitcase_garment_ids: t.suitcase_garment_ids.filter((id) => !ids.has(id)) })));
+  const planned = (await db.trip_outfits.toArray()).filter((o) => o.garment_ids.some((id) => ids.has(id)));
+  await saveRows('trip_outfits', planned.map((o) => ({ ...o, garment_ids: o.garment_ids.filter((id) => !ids.has(id)) })));
   const rules = await db.garment_rules.filter((r) => ids.has(r.garment_a) || ids.has(r.garment_b)).toArray();
   await softDelete('garment_rules', rules);
   await softDelete('garments', garments);
@@ -261,7 +279,7 @@ export async function setGarmentRules(pairs: { a: UUID; b: UUID; allowed: boolea
 
 // ─── Categorías: posiciones, tipos y estilos ───────────────────────────────
 
-type SortedTable = 'positions' | 'garment_types' | 'styles' | 'presets' | 'outfit_events' | 'occasions';
+type SortedTable = 'positions' | 'garment_types' | 'styles' | 'presets' | 'outfit_events' | 'occasions' | 'closets';
 
 async function nextSortOrder(table: SortedTable): Promise<number> {
   const rows = (await getDB().table(table).toArray()) as { sort_order: number }[];
@@ -432,6 +450,264 @@ export async function deletePerfume(p: Perfume): Promise<void> {
   const occasions = (await db.occasions.toArray()).filter((o) => o.perfumes_hot.includes(p.id) || o.perfumes_mild.includes(p.id) || o.perfumes_cold.includes(p.id));
   await saveRows('occasions', occasions.map((o) => withoutPerfume(o, p.id)));
   await softDelete('perfumes', [p]);
+}
+
+// ─── Armarios ──────────────────────────────────────────────────────────────
+
+/** Armarios sin borrar (ordenados), el actual y el conjunto de id vivos. */
+async function closetState(): Promise<{ sorted: Closet[]; current: Closet | null; live: Set<UUID> }> {
+  const db = getDB();
+  const sorted = sortClosets(await db.closets.toArray());
+  const settings = await db.user_settings.get(getUserId());
+  return { sorted, current: resolveCurrentCloset(sorted, settings?.default_closet_id), live: new Set(sorted.map((c) => c.id)) };
+}
+
+/** Armario para una prenda nueva: el pedido si existe; si no, el actual (null si aún no hay armarios). */
+async function closetForNewGarment(wanted: UUID | null | undefined): Promise<UUID | null> {
+  const { current, live } = await closetState();
+  return wanted && live.has(wanted) ? wanted : (current?.id ?? null);
+}
+
+/** id del armario actual (null si aún no hay armarios). */
+export async function currentClosetId(): Promise<UUID | null> {
+  return (await closetState()).current?.id ?? null;
+}
+
+export async function createCloset(draft: ClosetDraft): Promise<Closet> {
+  const { sorted } = await closetState();
+  const errors = validateCloset(draft, sorted);
+  if (errors.length) throw new Error(errors[0]);
+  const n = normalizeClosetDraft(draft);
+  const row: Closet = { ...baseRow(), id: newId(), name: n.name, location: n.location, sort_order: await nextSortOrder('closets') };
+  await saveRows('closets', [row]);
+  return row;
+}
+
+export async function updateCloset(c: Closet, draft: ClosetDraft): Promise<Closet> {
+  const db = getDB();
+  const fresh = await db.closets.get(c.id);
+  if (!fresh) throw new Error('Ese armario ya no existe.');
+  const { sorted } = await closetState();
+  const errors = validateCloset(draft, sorted.filter((x) => x.id !== c.id));
+  if (errors.length) throw new Error(errors[0]);
+  const n = normalizeClosetDraft(draft);
+  const next: Closet = { ...fresh, name: n.name, location: n.location };
+  await saveRows('closets', [next]);
+  return next;
+}
+
+/** Marca un armario como predeterminado (el que usan Armario, Generar, Cesto y Análisis). */
+export async function setDefaultCloset(closetId: UUID): Promise<void> {
+  const db = getDB();
+  const uid = getUserId();
+  const target = await db.closets.get(closetId);
+  if (!target || target.deleted_at) throw new Error('Ese armario ya no existe.');
+  const existing = await db.user_settings.get(uid);
+  if (existing?.default_closet_id === closetId) return;
+  // Sin fila local (aún no se descarga) no se manda `prefs`, para no pisar
+  // las del servidor: el upsert solo escribe las columnas que lleva.
+  const row = existing ? { ...existing, default_closet_id: closetId } : ({ ...baseRow(), user_id: uid, default_closet_id: closetId } as unknown as UserSettings);
+  await saveRows('user_settings', [row]);
+}
+
+export interface GarmentMove {
+  id: UUID;
+  /** Armario de donde salió (para deshacer). */
+  from: UUID | null;
+}
+
+/**
+ * Mueve prendas a otro armario. Solo cambia `closet_id`: id, fotos, outfits,
+ * reglas, historial y maletas siguen igual. Devuelve de dónde salió cada una
+ * (para deshacer); las que ya estaban ahí no se tocan.
+ */
+export async function moveGarments(garments: Pick<Garment, 'id'>[], closetId: UUID): Promise<GarmentMove[]> {
+  const db = getDB();
+  const { current, live } = await closetState();
+  if (!live.has(closetId)) throw new Error('Ese armario ya no existe.');
+  // Filas actuales: las recibidas pueden ser de un render anterior.
+  const fresh = (await db.garments.bulkGet(garments.map((g) => g.id))).filter((g): g is Garment => !!g && !g.deleted_at);
+  const moving = fresh.filter((g) => closetIdOf(g, live, current?.id ?? null) !== closetId);
+  await saveRows('garments', moving.map((g) => ({ ...g, closet_id: closetId })));
+  return moving.map((g) => ({ id: g.id, from: closetIdOf(g, live, current?.id ?? null) }));
+}
+
+/** Deshace `moveGarments`: cada prenda regresa a su armario (si sigue existiendo). */
+export async function undoMoveGarments(moves: GarmentMove[]): Promise<void> {
+  const db = getDB();
+  const { live } = await closetState();
+  const back = new Map(moves.filter((m) => m.from && live.has(m.from)).map((m) => [m.id, m.from!]));
+  const rows = (await db.garments.bulkGet([...back.keys()])).filter((g): g is Garment => !!g && !g.deleted_at);
+  await saveRows('garments', rows.map((g) => ({ ...g, closet_id: back.get(g.id)! })));
+}
+
+/**
+ * Elimina un armario. Si tiene prendas (también archivadas), antes las mueve a
+ * `moveTo`; si era el predeterminado, el destino pasa a serlo. No se puede
+ * eliminar el último armario. El orden de envío (prendas → ajustes → armario)
+ * es el que exige el servidor.
+ */
+export async function deleteCloset(c: Closet, moveTo: UUID | null): Promise<{ moved: number }> {
+  const db = getDB();
+  const { sorted, current, live } = await closetState();
+  if (!live.has(c.id)) return { moved: 0 };
+  if (sorted.length <= 1) throw new Error('No puedes eliminar tu único armario.');
+  const garments = (await db.garments.toArray()).filter((g) => !g.deleted_at && closetIdOf(g, live, current?.id ?? null) === c.id);
+  const target = moveTo && moveTo !== c.id && live.has(moveTo) ? moveTo : null;
+  if (garments.length > 0) {
+    if (!target) throw new Error('Elige a qué armario mover sus prendas.');
+    await saveRows('garments', garments.map((g) => ({ ...g, closet_id: target })));
+  }
+  if (current?.id === c.id) await setDefaultCloset(target ?? sorted.find((x) => x.id !== c.id)!.id);
+  await softDelete('closets', [c]);
+  return { moved: garments.length };
+}
+
+// ─── Viajes ────────────────────────────────────────────────────────────────
+
+export async function createTrip(draft: TripDraft, garmentIds: UUID[] = []): Promise<Trip> {
+  const errors = validateTrip(draft);
+  if (errors.length) throw new Error(errors[0]);
+  const n = normalizeTripDraft(draft);
+  const row: Trip = { ...baseRow(), id: newId(), ...n, suitcase_garment_ids: unionIds([], await liveGarmentIds(garmentIds)) };
+  await saveRows('trips', [row]);
+  return row;
+}
+
+/**
+ * Cambia los datos del viaje. Si se acorta, los outfits de los días que
+ * desaparecen pasan al último día (nunca se borran).
+ */
+export async function updateTrip(trip: Trip, draft: TripDraft): Promise<Trip> {
+  const errors = validateTrip(draft);
+  if (errors.length) throw new Error(errors[0]);
+  const db = getDB();
+  const fresh = (await db.trips.get(trip.id)) ?? trip;
+  const next: Trip = { ...fresh, ...normalizeTripDraft(draft) };
+  if (next.days < fresh.days) {
+    const outfits = await db.trip_outfits.where('trip_id').equals(trip.id).toArray();
+    await saveRows('trip_outfits', clampOutfitDays(outfits, next.days));
+  }
+  await saveRows('trips', [next]);
+  return next;
+}
+
+/** Borra el viaje y sus outfits planeados. Las prendas no se tocan. */
+export async function deleteTrip(trip: Trip): Promise<void> {
+  const outfits = await getDB().trip_outfits.where('trip_id').equals(trip.id).toArray();
+  await softDelete('trip_outfits', outfits);
+  await softDelete('trips', [trip]);
+}
+
+/** Solo prendas que siguen existiendo (una referencia rota no sirve de nada). */
+async function liveGarmentIds(ids: UUID[]): Promise<UUID[]> {
+  const rows = await getDB().garments.bulkGet([...new Set(ids)]);
+  return rows.filter((g): g is Garment => !!g && !g.deleted_at).map((g) => g.id);
+}
+
+/** Agrega prendas a la maleta sin duplicar. Devuelve cuántas eran nuevas. */
+export async function addToSuitcase(tripId: UUID, garmentIds: UUID[]): Promise<number> {
+  const db = getDB();
+  const trip = await db.trips.get(tripId);
+  if (!trip) throw new Error('Ese viaje ya no existe.');
+  const next = unionIds(trip.suitcase_garment_ids, await liveGarmentIds(garmentIds));
+  const added = next.length - trip.suitcase_garment_ids.length;
+  if (added > 0) await saveRows('trips', [{ ...trip, suitcase_garment_ids: next }]);
+  return added;
+}
+
+/**
+ * Saca prendas de la maleta (las prendas no se borran). También salen de los
+ * outfits de este viaje que las usan; esos outfits se conservan.
+ * Devuelve cuántos outfits cambiaron y cómo deshacerlo.
+ */
+export async function removeFromSuitcase(tripId: UUID, garmentIds: UUID[]): Promise<{ outfits: number; undo: () => Promise<void> }> {
+  const db = getDB();
+  const trip = await db.trips.get(tripId);
+  if (!trip) return { outfits: 0, undo: async () => {} };
+  const outfits = await db.trip_outfits.where('trip_id').equals(tripId).toArray();
+  const r = removeFromTrip(trip, outfits, garmentIds);
+  const wasIn = garmentIds.filter((id) => trip.suitcase_garment_ids.includes(id));
+  const usedBy = new Map(outfits.map((o) => [o.id, o.garment_ids.filter((id) => garmentIds.includes(id))]));
+  await saveRows('trip_outfits', r.outfits);
+  if (r.trip.suitcase_garment_ids.length !== trip.suitcase_garment_ids.length) await saveRows('trips', [r.trip]);
+  const undo = async () => {
+    // Vuelven a la maleta y a los outfits que las tenían (si siguen existiendo).
+    await addToSuitcase(tripId, wasIn);
+    const back = (await db.trip_outfits.bulkGet(r.outfits.map((o) => o.id))).filter((o): o is TripOutfit => !!o && !o.deleted_at);
+    const live = new Set(await liveGarmentIds(garmentIds));
+    await saveRows('trip_outfits', back.map((o) => ({ ...o, garment_ids: unionIds(o.garment_ids, (usedBy.get(o.id) ?? []).filter((id) => live.has(id))) })));
+  };
+  return { outfits: r.outfits.length, undo };
+}
+
+export interface TripOutfitDraft {
+  day_number: number;
+  name: string | null;
+  garment_ids: UUID[];
+}
+
+function checkTripOutfit(trip: Trip, d: TripOutfitDraft): TripOutfitDraft {
+  const name = d.name?.trim() || null;
+  if (name && name.length > TRIP_OUTFIT_NAME_MAX) throw new Error(`El nombre admite hasta ${TRIP_OUTFIT_NAME_MAX} caracteres.`);
+  if (!Number.isInteger(d.day_number) || d.day_number < 1 || d.day_number > trip.days) throw new Error(`Elige un día entre 1 y ${trip.days}.`);
+  return { day_number: d.day_number, name, garment_ids: [...new Set(d.garment_ids)] };
+}
+
+async function nextTripOutfitOrder(tripId: UUID, day: number): Promise<number> {
+  const rows = await getDB().trip_outfits.where('trip_id').equals(tripId).toArray();
+  return rows.filter((o) => o.day_number === day).reduce((m, o) => Math.max(m, o.sort_order), 0) + 10;
+}
+
+/** Crea un outfit para un día del viaje. Sus prendas se suman a la maleta (sin duplicar). */
+export async function createTripOutfit(tripId: UUID, draft: TripOutfitDraft, sourceOutfitId: UUID | null = null): Promise<TripOutfit> {
+  const db = getDB();
+  const trip = await db.trips.get(tripId);
+  if (!trip) throw new Error('Ese viaje ya no existe.');
+  const d = checkTripOutfit(trip, { ...draft, garment_ids: await liveGarmentIds(draft.garment_ids) });
+  const source = sourceOutfitId ? await db.outfits.get(sourceOutfitId) : undefined;
+  const row: TripOutfit = {
+    ...baseRow(),
+    id: newId(),
+    trip_id: trip.id,
+    ...d,
+    source_outfit_id: source ? source.id : null,
+    sort_order: await nextTripOutfitOrder(trip.id, d.day_number),
+  };
+  await addToSuitcase(trip.id, d.garment_ids);
+  await saveRows('trip_outfits', [row]);
+  return row;
+}
+
+/** Edita un outfit del viaje. Las prendas nuevas se suman a la maleta. */
+export async function updateTripOutfit(o: TripOutfit, draft: TripOutfitDraft): Promise<TripOutfit> {
+  const db = getDB();
+  const trip = await db.trips.get(o.trip_id);
+  if (!trip) throw new Error('Ese viaje ya no existe.');
+  const fresh = (await db.trip_outfits.get(o.id)) ?? o;
+  const d = checkTripOutfit(trip, { ...draft, garment_ids: await liveGarmentIds(draft.garment_ids) });
+  const next: TripOutfit = { ...fresh, ...d, sort_order: d.day_number === fresh.day_number ? fresh.sort_order : await nextTripOutfitOrder(trip.id, d.day_number) };
+  await addToSuitcase(trip.id, d.garment_ids);
+  await saveRows('trip_outfits', [next]);
+  return next;
+}
+
+/**
+ * "Añadir a un viaje" desde Generar o desde un outfit guardado: lo agrega al
+ * día elegido (con `day` = null, solo suma las prendas a la maleta). Las
+ * prendas se suman a la maleta sin duplicar.
+ */
+export async function addOutfitToTrip(tripId: UUID, garmentIds: UUID[], day: number | null, name: string | null, sourceOutfitId: UUID | null = null): Promise<{ outfit: TripOutfit | null; added: number }> {
+  if (day === null) return { outfit: null, added: await addToSuitcase(tripId, garmentIds) };
+  const trip = await getDB().trips.get(tripId);
+  const before = trip?.suitcase_garment_ids.length ?? 0;
+  const outfit = await createTripOutfit(tripId, { day_number: day, name, garment_ids: garmentIds }, sourceOutfitId);
+  const after = (await getDB().trips.get(tripId))?.suitcase_garment_ids.length ?? before;
+  return { outfit, added: after - before };
+}
+
+export async function deleteTripOutfit(o: TripOutfit): Promise<void> {
+  await softDelete('trip_outfits', [o]);
 }
 
 // ─── Ajustes ───────────────────────────────────────────────────────────────

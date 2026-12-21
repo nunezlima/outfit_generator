@@ -27,6 +27,19 @@ export function daysBetween(a: Date | string, b: Date | string): number {
   return Math.round((ub - ua) / 86_400_000);
 }
 
+/** 'YYYY-MM-DD' + n días (por calendario local). */
+export function addDays(s: ISODate, n: number): ISODate {
+  const d = parseISODate(s);
+  d.setDate(d.getDate() + n);
+  return toISODate(d);
+}
+
+/** ¿Es una fecha 'YYYY-MM-DD' que existe? */
+export function isISODate(s: unknown): s is ISODate {
+  if (typeof s !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
+  return toISODate(parseISODate(s)) === s;
+}
+
 export function monthKey(d: Date = new Date()): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}`;
 }

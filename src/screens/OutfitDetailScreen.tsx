@@ -1,7 +1,7 @@
 // Detalle de un outfit guardado: prendas (editables), avisos de reglas,
 // fotos tuyas usándolo, favorito, etiquetas y uso.
 
-import { CalendarCheck, Check, CircleSlash, Heart, Pencil, Plus, Sparkles, Trash2, TriangleAlert, X } from 'lucide-react';
+import { CalendarCheck, Check, CircleSlash, Heart, Luggage, Pencil, Plus, Sparkles, Trash2, TriangleAlert, X } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useGeneratorState } from '../app/generatorState';
@@ -11,7 +11,9 @@ import { addOutfitPhoto, deleteOutfit, removeOutfitPhoto, updateOutfit } from '.
 import { formatLongDate } from '../domain/dates';
 import { MISSING_LABEL, outfitAvailability, validateOutfit } from '../domain/outfits';
 import type { Garment, Outfit } from '../domain/types';
+import { AddToTripSheet } from '../ui/AddToTripSheet';
 import { useCatalogIndex } from '../ui/CatalogContext';
+import { useClosetIndex } from '../ui/ClosetContext';
 import { EmptyState, Loading, Page } from '../ui/common';
 import { useFeedback } from '../ui/feedback';
 import { GarmentPicker } from '../ui/GarmentPicker';
@@ -40,8 +42,10 @@ function OutfitDetail({ outfit }: { outfit: Outfit }) {
   const navigate = useNavigate();
   const gen = useGeneratorState();
   const { confirm, toast } = useFeedback();
+  const closets = useClosetIndex();
   const [picking, setPicking] = useState(false);
   const [wearing, setWearing] = useState(false);
+  const [toTrip, setToTrip] = useState(false);
   const [editingName, setEditingName] = useState(false);
   const [name, setName] = useState(outfit.name);
   const [viewer, setViewer] = useState<string | null>(null);
@@ -168,14 +172,24 @@ function OutfitDetail({ outfit }: { outfit: Outfit }) {
           <button
             className="btn"
             onClick={() => {
-              gen.setPinned(items.filter((g) => g.status === 'available').map((g) => g.id));
+              // Generar usa solo el armario actual: se fijan solo sus prendas.
+              const available = items.filter((g) => g.status === 'available');
+              const here = available.filter(closets.inCurrent);
+              gen.setPinned(here.map((g) => g.id));
               gen.setResult(null);
               navigate('/');
+              const left = available.length - here.length;
+              if (left > 0) toast(`${left === 1 ? '1 prenda está' : `${left} prendas están`} en otro armario y no se fijó.`, undefined, 5000);
             }}
           >
             <Sparkles /> Variar
           </button>
         </div>
+        {closets.ready && items.length > 0 && (
+          <button className="btn ghost block" onClick={() => setToTrip(true)}>
+            <Luggage /> Añadir a un viaje
+          </button>
+        )}
 
         <div className="field">
           <span className="label">Etiquetas</span>
@@ -239,6 +253,7 @@ function OutfitDetail({ outfit }: { outfit: Outfit }) {
         />
       )}
       {wearing && <WearSheet garmentIds={items.map((g) => g.id)} outfitId={outfit.id} onClose={() => setWearing(false)} />}
+      {toTrip && <AddToTripSheet garmentIds={items.map((g) => g.id)} defaultName={outfit.name} sourceOutfitId={outfit.id} onClose={() => setToTrip(false)} />}
       {viewer && <PhotoViewer path={viewer} onClose={() => setViewer(null)} />}
     </Page>
   );

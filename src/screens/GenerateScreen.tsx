@@ -6,7 +6,7 @@
 //   · botón de cada prenda             → nada: solo recorre la lista de opciones
 
 import { useLiveQuery } from 'dexie-react-hooks';
-import { CalendarCheck, Lock, LockOpen, Palette, Plus, RefreshCw, Save, Settings, Shapes, Shirt, Sparkles, TriangleAlert, X } from 'lucide-react';
+import { CalendarCheck, DoorClosed, Lock, LockOpen, Luggage, Palette, Plus, RefreshCw, Save, Settings, Shapes, Shirt, Sparkles, TriangleAlert, X } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useWardrobeAnalysis } from '../app/analysisHook';
@@ -19,7 +19,10 @@ import { colorAdvice } from '../domain/colors';
 import { activeOccasion, generateOutfit, nextForPosition, pickForPosition, type GenerationFailure, type GeneratorContext, type OutfitItem } from '../domain/generator';
 import { hasAlternative, nextPerfume, rankLabel, suggestPerfume, type PerfumeContext } from '../domain/perfumes';
 import { PERFUME_CLIMATE_LABELS, type Garment, type Perfume, type PerfumeClimate, type Position } from '../domain/types';
+import { AddToTripSheet } from '../ui/AddToTripSheet';
 import { useCatalogIndex } from '../ui/CatalogContext';
+import { useClosetIndex, useCurrentGarments } from '../ui/ClosetContext';
+import { ClosetNote } from '../ui/ClosetNote';
 import { EmptyState, Loading, Page, Segmented } from '../ui/common';
 import { useFeedback } from '../ui/feedback';
 import { GarmentPhoto } from '../ui/GarmentViews';
@@ -28,13 +31,16 @@ import { SaveOutfitSheet, WearSheet } from '../ui/OutfitSheets';
 import { GeneratorOptions } from './generate/GeneratorOptions';
 
 export function GenerateScreen() {
-  const garments = useGarments();
+  // Generar usa solo las prendas del armario actual.
+  const garments = useCurrentGarments();
+  const allGarments = useGarments();
+  const closets = useClosetIndex();
   const idx = useCatalogIndex();
   const { summaryPending, analysis } = useWardrobeAnalysis();
   // ¿Ya se comprobó/sembró el catálogo inicial? (si sí y está vacío, es porque se borró)
   const seeded = useLiveQuery(async () => !!(await getDB().meta.get('catalogSeedChecked'))?.value, []) ?? false;
 
-  if (!garments) return <Loading />;
+  if (!garments || !allGarments) return <Loading />;
   return (
     <Page
       title="Generar outfit"
@@ -57,10 +63,21 @@ export function GenerateScreen() {
         ) : (
           <EmptyState icon={<Sparkles />} title="Preparando tu catálogo…" text="La primera vez se descargan las categorías iniciales. Si no tienes internet, conéctate un momento." />
         )
+      ) : garments.length === 0 && allGarments.length > 0 ? (
+        // El armario actual está vacío pero hay prendas en otros: no ofrecer datos de ejemplo.
+        <EmptyState icon={<DoorClosed />} title={`«${closets.current?.name ?? 'Este armario'}» está vacío`} text="Generar usa solo las prendas del armario actual. Agrega prendas aquí, muévelas desde otro armario o cambia el armario predeterminado.">
+          <Link to="/guardarropa/nueva" className="btn primary">
+            <Plus /> Agregar prenda
+          </Link>
+          <Link to="/ajustes/armarios" className="btn ghost">
+            <DoorClosed /> Cambiar de armario
+          </Link>
+        </EmptyState>
       ) : garments.length === 0 ? (
         <FirstRun />
       ) : (
         <div className="stack-lg">
+          <ClosetNote />
           {summaryPending && analysis && (
             <Link to="/analisis" className="callout info" style={{ textDecoration: 'none', color: 'inherit' }}>
               <Sparkles />
@@ -115,6 +132,8 @@ function Generator({ garments }: { garments: Garment[] }) {
   const [slotError, setSlotError] = useState<GenerationFailure | null>(null);
   const [saving, setSaving] = useState(false);
   const [wearing, setWearing] = useState(false);
+  const [toTrip, setToTrip] = useState(false);
+  const closets = useClosetIndex();
 
   const byId = useMemo(() => new Map(garments.map((g) => [g.id, g])), [garments]);
   const ctx: GeneratorContext = useMemo(() => ({ garments, catalog: idx.catalog, filters: gen.filters, usage }), [garments, idx.catalog, gen.filters, usage]);
@@ -137,6 +156,17 @@ function Generator({ garments }: { garments: Garment[] }) {
   const result = gen.result;
   const items = result?.ok ? result.items.filter((i) => byId.has(i.garmentId)) : [];
   const ids = items.map((i) => i.garmentId);
+
+  // Si el outfit desaparece con una hoja abierta (p. ej. cambió el armario
+  // actual desde otro dispositivo), la hoja se cierra: así no se guarda ni se
+  // registra un outfit vacío.
+  const empty = ids.length === 0;
+  useEffect(() => {
+    if (!empty) return;
+    setSaving(false);
+    setWearing(false);
+    setToTrip(false);
+  }, [empty]);
 
   const generate = () => {
     setSlotError(null);
@@ -275,12 +305,18 @@ function Generator({ garments }: { garments: Garment[] }) {
               <CalendarCheck /> Lo usé hoy
             </button>
           </div>
+          {closets.ready && (
+            <button className="btn ghost block" onClick={() => setToTrip(true)}>
+              <Luggage /> Añadir a un viaje
+            </button>
+          )}
         </>
       )}
 
       {!result && <p className="hint center">Tip: bloquea una prenda (🔒) para conservarla y regenerar el resto.</p>}
 
       {saving && <SaveOutfitSheet garmentIds={ids} defaultName={defaultName(items, byId, idx.positionById)} onClose={() => setSaving(false)} />}
+      {toTrip && <AddToTripSheet garmentIds={ids} defaultName={defaultName(items, byId, idx.positionById)} onClose={() => setToTrip(false)} />}
       {wearing && (
         <WearSheet
           garmentIds={ids}

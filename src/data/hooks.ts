@@ -4,14 +4,19 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useMemo } from 'react';
 import { computeUsage, type GarmentUsage } from '../domain/analysis';
+import { sortClosets } from '../domain/closets';
+import { compareTripOutfits } from '../domain/trips';
 import {
   DEFAULT_PREFS,
   type Catalog,
+  type Closet,
   type Garment,
   type GarmentEvent,
   type Outfit,
   type Perfume,
   type Preset,
+  type Trip,
+  type TripOutfit,
   type UserPrefs,
   type UUID,
   type WearLogEntry,
@@ -98,6 +103,33 @@ export function useUsage(): Map<UUID, GarmentUsage> | undefined {
     if (!garments || !wear || !events) return undefined;
     return computeUsage(garments, wear, events, prefs);
   }, [garments, wear, events, prefs]);
+}
+
+/** Armarios sin borrar, en el orden del servidor (sort_order, created_at, id). */
+export function useClosets(): Closet[] | undefined {
+  return useLiveQuery(async () => sortClosets(await getDB().closets.toArray()), []);
+}
+
+export function useTrips(): Trip[] | undefined {
+  return useLiveQuery(() => getDB().trips.toArray(), []);
+}
+
+export function useTrip(id: UUID | undefined): Trip | null | undefined {
+  return useLiveQuery(async () => (id ? ((await getDB().trips.get(id)) ?? null) : null), [id]);
+}
+
+/** Outfits planeados de un viaje, por día y orden. */
+export function useTripOutfits(tripId: UUID | undefined): TripOutfit[] | undefined {
+  return useLiveQuery(async () => (tripId ? (await getDB().trip_outfits.where('trip_id').equals(tripId).toArray()).sort(compareTripOutfits) : []), [tripId]);
+}
+
+export function useTripOutfit(id: UUID | undefined): TripOutfit | null | undefined {
+  return useLiveQuery(async () => (id ? ((await getDB().trip_outfits.get(id)) ?? null) : null), [id]);
+}
+
+/** Todos los outfits planeados (para contar por viaje). */
+export function useAllTripOutfits(): TripOutfit[] | undefined {
+  return useLiveQuery(() => getDB().trip_outfits.toArray(), []);
 }
 
 export function useOutboxCounts(): { pending: number; failed: number } {
