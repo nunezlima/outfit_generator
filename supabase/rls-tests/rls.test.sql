@@ -1,8 +1,8 @@
 -- ═══════════════════════════════════════════════════════════════════════════
 -- Pruebas de aislamiento entre usuarios (RLS, claves foráneas y Storage).
--- Se ejecuta con scripts/probar-rls.mjs después de supabase-stub.sql y de
--- TODAS las migraciones. Cada comprobación imprime "ok" o "FALLA"; si alguna
--- falla, el script termina con error.
+-- Se ejecuta con scripts/probar-rls.mjs después de TODAS las migraciones.
+-- Las utilidades rls_test.* están en _helpers.sql. Cada comprobación imprime
+-- "ok" o "FALLA" y _resumen.sql termina con error si alguna falló.
 --
 -- Escenario: A tiene su catálogo, prendas, outfits, perfumes, historial y una
 -- foto. B (otro usuario con sesión) y anon (sin sesión) intentan leer o
@@ -19,63 +19,6 @@ set client_min_messages = notice;
 \set A '00000000-0000-4000-8000-00000000000a'
 \set B '00000000-0000-4000-8000-00000000000b'
 select set_config('rls.a', :'A', false), set_config('rls.b', :'B', false) \g /dev/null
-
--- ─── Utilidades ────────────────────────────────────────────────────────────
-create schema rls_test;
-grant usage on schema rls_test to anon, authenticated;
-create table rls_test.results (id serial primary key, ok boolean not null, name text not null, detail text);
-grant select, insert on rls_test.results to anon, authenticated;
-grant usage on sequence rls_test.results_id_seq to anon, authenticated;
-
-create function rls_test.check(ok boolean, name text, detail text default null) returns void
-language plpgsql as $$
-begin
-  insert into rls_test.results (ok, name, detail) values (coalesce(ok, false), name, detail);
-  if coalesce(ok, false) then
-    raise notice 'ok    %', name;
-  else
-    raise notice 'FALLA % (%)', name, coalesce(detail, 's/d');
-  end if;
-end $$;
-
--- La sentencia debe fallar con ese SQLSTATE (42501 = sin permiso / RLS,
--- 23503 = clave foránea, 23514 = restricción CHECK).
-create function rls_test.throws(sql text, expected text, name text) returns void
-language plpgsql as $$
-begin
-  begin
-    execute sql;
-  exception when others then
-    perform rls_test.check(sqlstate = expected, name, sqlstate || ': ' || sqlerrm);
-    return;
-  end;
-  perform rls_test.check(false, name, 'no dio error');
-end $$;
-
--- La sentencia (insert/update/delete) debe afectar exactamente n filas.
-create function rls_test.affects(sql text, expected bigint, name text) returns void
-language plpgsql as $$
-declare n bigint;
-begin
-  execute sql;
-  get diagnostics n = row_count;
-  perform rls_test.check(n = expected, name, format('afectó %s fila(s), se esperaban %s', n, expected));
-exception when others then
-  perform rls_test.check(false, name, sqlstate || ': ' || sqlerrm);
-end $$;
-
--- La consulta debe devolver exactamente n filas.
-create function rls_test.counts(sql text, expected bigint, name text) returns void
-language plpgsql as $$
-declare n bigint;
-begin
-  execute format('select count(*) from (%s) q', sql) into n;
-  perform rls_test.check(n = expected, name, format('devolvió %s fila(s), se esperaban %s', n, expected));
-exception when others then
-  perform rls_test.check(false, name, sqlstate || ': ' || sqlerrm);
-end $$;
-
-grant execute on all functions in schema rls_test to anon, authenticated;
 
 insert into auth.users (id, email) values (:'A', 'a@example.test'), (:'B', 'b@example.test');
 -- Un segundo bucket para comprobar que las políticas solo abren "wardrobe".
@@ -113,6 +56,22 @@ select rls_test.counts($q$
   select p.proname from pg_proc p join pg_namespace n on n.oid = p.pronamespace
   where n.nspname = 'public' and p.prosecdef
 $q$, 0, 'Ninguna función de public es SECURITY DEFINER');
+
+-- La sincronización descarga por updated_at: sin el trigger o el índice, una
+-- tabla nueva se sincronizaría mal o muy lento.
+select rls_test.counts($q$
+  select c.relname from pg_class c
+  where c.relnamespace = 'public'::regnamespace and c.relkind = 'r'
+    and not exists (select 1 from pg_trigger t join pg_proc p on p.oid = t.tgfoid
+                    where t.tgrelid = c.oid and p.proname = 'set_updated_at' and not t.tgisinternal)
+$q$, 0, 'Todas las tablas de public tienen el trigger set_updated_at');
+
+select rls_test.counts($q$
+  select c.relname from pg_class c
+  where c.relnamespace = 'public'::regnamespace and c.relkind = 'r'
+    and not exists (select 1 from pg_index i
+                    where i.indrelid = c.oid and pg_get_indexdef(i.indexrelid) like '%(user_id, updated_at)')
+$q$, 0, 'Todas las tablas de public tienen el índice (user_id, updated_at) para sincronizar');
 
 select rls_test.check(not has_function_privilege('anon', 'public.seed_default_catalog()', 'execute'),
   'anon no puede ejecutar seed_default_catalog()');
@@ -291,15 +250,3 @@ select rls_test.counts(format($q$
   ) now_ using (t)
   where s.n = now_.n and s.last is not distinct from now_.last
 $q$, :'A'), 7, 'A: sus datos siguen intactos después de los intentos de B y anon');
-
--- ═══ Resumen ═══════════════════════════════════════════════════════════════
-do $$
-declare passed int; failed int;
-begin
-  select count(*) filter (where ok), count(*) filter (where not ok) into passed, failed from rls_test.results;
-  raise notice '';
-  raise notice 'Resumen RLS: % ok, % fallas', passed, failed;
-  if failed > 0 then
-    raise exception 'Hay % comprobación(es) de RLS que fallaron', failed;
-  end if;
-end $$;

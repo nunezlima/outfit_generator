@@ -69,6 +69,7 @@ Todo el esquema está versionado en [`supabase/migrations`](supabase/migrations)
 | `…0003_catalogo_inicial.sql` | Función que crea tus categorías y reglas iniciales la primera vez que entras |
 | `…0929000001_clima_y_capa_intermedia.sql` | Clima por prenda y capa intermedia |
 | `…1027000001_eventos_y_perfumes.sql` | Eventos, ocasiones, perfumes y el perfume del día en el historial |
+| `…1220000001_armarios_y_viajes.sql` | Armarios (cada prenda vive en uno; tus prendas actuales pasan a “Armario principal”), viajes con su maleta y outfits planeados por día |
 
 Elige **una** de estas dos formas:
 
@@ -194,8 +195,11 @@ La Action [`.github/workflows/supabase-migrations.yml`](.github/workflows/supaba
    npx supabase migration new agregar_campo_marca
    ```
    Se crea `supabase/migrations/<fecha>_agregar_campo_marca.sql`; escribe ahí tu SQL (y recuerda RLS si creas tablas nuevas).
-2. Súbela a `main`. La Action la aplica sola; revisa la pestaña **Actions**.
-3. Si la app necesita la columna nueva, sube el código en el mismo cambio o justo después.
+2. Pruébala en local con `npm run test:rls` (Docker): aplica todas las migraciones en un Postgres desechable. Si agregas `supabase/rls-tests/antes-de/<misma migración>.sql`, carga esos datos justo antes y puedes comprobar que la migración no pierde nada.
+3. Súbela a `main`. La Action la aplica sola; revisa la pestaña **Actions**.
+4. Si la app necesita la columna nueva, sube primero la migración y después el código (la versión anterior de la app debe seguir funcionando con la base nueva).
+
+**Revertir una migración:** las que lo permiten traen un script en [`supabase/rollback`](supabase/rollback). No se aplica solo: primero regresa la app a la versión anterior en Vercel (*Deployments* → versión anterior → **Instant Rollback**) y después pega el script en *SQL Editor* → **Run**. Cada script explica qué conserva y qué se pierde, y `npm run test:rls` lo prueba (revierte, compara el esquema y vuelve a aplicar). Para volver a aplicar una migración revertida, pégala en *SQL Editor* (la Action no la repite, porque sigue en el historial de migraciones) y después sigue los pasos que indica su script de reversión.
 
 **Respaldo:** de vez en cuando, *Ajustes → Respaldo → Exportar* y guarda el `.zip` en un lugar privado (incluye tus fotos).
 
@@ -256,7 +260,7 @@ npm run dev               # abre http://localhost:5173
 |---|---|
 | `npm run dev` | Servidor de desarrollo |
 | `npm test` | Pruebas unitarias (generador, compatibilidad, análisis, cesto, respaldo, cabeceras de seguridad) |
-| `npm run test:rls` | Aplica las migraciones en un Postgres desechable (Docker, sin red) y prueba que un usuario no pueda leer ni modificar datos de otro |
+| `npm run test:rls` | Aplica las migraciones en un Postgres desechable (Docker, sin red) y prueba que un usuario no pueda leer ni modificar datos de otro, que las migraciones conserven los datos existentes y que las reversiones funcionen |
 | `npm run typecheck` | Revisa tipos de TypeScript |
 | `npm run lint` | Revisión de estilo (oxlint) |
 | `npm run build` | Compila la versión de producción en `dist/` |
@@ -304,11 +308,13 @@ src/
   app/           Sesión, tema, estado del generador, rutas
 supabase/
   migrations/    Esquema versionado (se aplica con la GitHub Action)
-  rls-tests/     Prueba de aislamiento entre usuarios (npm run test:rls)
+  rollback/      Scripts para revertir una migración a mano (probados en npm run test:rls)
+  rls-tests/     Pruebas de la base: aislamiento entre usuarios, migraciones y reversiones (npm run test:rls)
 scripts/         Importadores (lib/ comparte el inicio de sesión) y probar-rls.mjs
 docs/
-  DISENO.md        Propuesta de diseño
-  THREAT_MODEL.md  Modelo de amenazas
+  DISENO.md              Propuesta de diseño
+  ARMARIOS_Y_VIAJES.md   Diseño de armarios múltiples y viajes
+  THREAT_MODEL.md        Modelo de amenazas
 ```
 
 ---

@@ -21,7 +21,7 @@ npm run typecheck   # tipos de TypeScript
 npm run lint        # oxlint
 npm test            # pruebas unitarias (Vitest)
 npm run build       # compila la versión de producción
-npm run test:rls    # si tocaste supabase/: aplica las migraciones en un Postgres desechable y prueba RLS
+npm run test:rls    # si tocaste supabase/: aplica las migraciones en un Postgres desechable y prueba RLS, datos y reversiones
 ```
 
 La CI ejecuta lo mismo, más `npm audit --omit=dev --audit-level=high` y gitleaks sobre todo el historial. Un PR no se fusiona con la CI en rojo.
@@ -37,8 +37,10 @@ La CI ejecuta lo mismo, más `npm audit --omit=dev --audit-level=high` y gitleak
 ## Base de datos
 
 - **Nunca** edites una migración que ya se aplicó: crea una nueva (`npx supabase migration new nombre`).
-- Toda tabla nueva en `public` necesita `user_id`, **RLS activado** y políticas de select/insert/update/delete que comparen con `auth.uid()`, y `revoke all ... from anon`. `npm run test:rls` falla si falta algo de esto.
+- Toda tabla nueva en `public` necesita `user_id`, **RLS activado** y políticas de select/insert/update/delete que comparen con `auth.uid()`, `revoke all ... from anon`, el trigger `set_updated_at` y el índice `(user_id, updated_at)` para sincronizar. `npm run test:rls` falla si falta algo de esto.
 - Las referencias entre tablas usan claves foráneas compuestas `(user_id, id)`, para que una fila nunca apunte a datos de otro usuario.
+- Una migración debe ser compatible con la versión anterior de la app (columnas nuevas que admitan NULL o tengan valor por omisión): primero se publica la migración y después el código que la usa.
+- Si una migración transforma datos existentes, agrega `supabase/rls-tests/antes-de/<misma migración>.sql` con datos "de antes" y una prueba `*.test.sql` que compruebe que se conservan (`rls_test.fotografiar` y `rls_test.datos_intactos` en `_helpers.sql`). Si puede revertirse, su script va en `supabase/rollback/<misma migración>.down.sql` con sus pruebas en `supabase/rls-tests/reversion/`.
 - Al fusionar en `main`, la Action **Migraciones de Supabase** aplica las migraciones nuevas al proyecto del dueño del repositorio. Revisa el SQL con cuidado en el PR.
 
 ## Seguridad
