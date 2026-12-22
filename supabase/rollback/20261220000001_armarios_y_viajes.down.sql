@@ -25,7 +25,13 @@
 -- La migración 6 se puede volver a aplicar encima: pégala en SQL Editor. La
 -- Action no la vuelve a aplicar sola, porque su versión sigue en el historial
 -- de migraciones; para usar la Action, antes borra ese registro con
--- `supabase migration repair --status reverted 20261220000001`.
+-- `npx supabase migration repair --status reverted 20261220000001` y luego
+-- córrela a mano (Actions → Migraciones de Supabase → Run workflow).
+-- Después, en cada dispositivo que ya usó la versión nueva de la app, espera
+-- a que no queden cambios por enviar, cierra sesión y vuelve a entrar. Esos
+-- dispositivos conservan los armarios y viajes que borró esta reversión: sin
+-- ese paso muestran un armario vacío de más (se puede eliminar en Ajustes →
+-- Armarios), y un viaje viejo que se edite vuelve a subirse.
 --
 -- Si hay viajes o algún usuario tiene más de un armario, se detiene sin
 -- cambiar nada. Para aceptar esa pérdida, quita los dos guiones de la línea
