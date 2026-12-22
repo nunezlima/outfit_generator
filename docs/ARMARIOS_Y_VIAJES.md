@@ -206,18 +206,20 @@ Si hubiera que regresar la app a la versión anterior (*Instant Rollback* en Ver
 
 ## Validación
 
-- **Pruebas unitarias** (`npm test`, 109 en total):
+- **Pruebas unitarias** (`npm test`, 112 en total):
   - reglas de armarios: orden, armario actual, conteos y validación;
   - reglas de viajes: fechas, estados, días, outfits por día, acortar y quitar de la maleta;
-  - respaldo v2: reasigna los id de armarios y viajes, deja sin origen un outfit del viaje cuyo outfit guardado no viene en el respaldo e importa un respaldo v1.
+  - respaldo v2: reasigna los id de armarios y viajes, deja sin origen un outfit del viaje cuyo outfit guardado no viene en el respaldo e importa un respaldo v1;
+  - sincronización: un rechazo del servidor es definitivo aunque su mensaje parezca de red, y los fallos de red se siguen reintentando.
 - **Base de datos** (`npm run test:rls`, 185 comprobaciones): ver [Pruebas de la base](#pruebas-de-la-base-npm-run-testrls).
-- **Aceptación de punta a punta** (194 comprobaciones): Chromium a 375 px contra un Supabase simulado en local, con la versión de `main` y con la nueva. El arnés de esta prueba no forma parte del repositorio. Se probó:
+- **Aceptación de punta a punta** (205 comprobaciones): Chromium a 375 px contra un Supabase simulado en local, con la versión de `main` y con la nueva. El arnés de esta prueba no forma parte del repositorio. Se probó:
   - **Despliegue en el orden previsto:**
     - con la app de `main` se cargan datos y se aplica la migración con la app abierta: sigue creando y editando prendas sin errores y sin cambiar su armario;
     - luego se publica la app nueva: misma sesión, mismas prendas (id, fotos y datos), outfits e historial intactos, y todas las prendas en «Armario principal».
   - **Armarios:**
     - crear un armario: se rechazan el nombre repetido y el vacío;
     - mover prendas desde la selección y desde el detalle, sin copias y con deshacer;
+    - mover a otro armario las prendas del outfit que muestra Generar: deja de ofrecer guardarlo, registrarlo o añadirlo a un viaje;
     - cambiar el predeterminado: Armario, Generar, Cesto y la insignia cambian; el generador se reinicia y nunca usa prendas de otro armario;
     - crear una prenda en otro armario;
     - eliminar un armario con prendas.
@@ -236,8 +238,9 @@ Si hubiera que regresar la app a la versión anterior (*Instant Rollback* en Ver
     - la cola de envío queda vacía y no hay errores en la consola.
   - **Reversión de la app y orden invertido:** los dos casos descritos en [Despliegue](#despliegue).
   - **Usuario nuevo:** empieza con «Armario principal» y no puede eliminar su único armario.
+  - **Dispositivo nuevo** de un usuario con varios armarios, cuyo predeterminado no es el primero: mientras descarga, aunque los ajustes tarden en llegar, nunca muestra otro armario como actual.
   - **Cambios desde otro dispositivo:**
-    - un dispositivo desfasado elimina un armario que en el servidor ya tiene prendas: el servidor lo rechaza y el armario reaparece en ese dispositivo con sus prendas;
+    - un dispositivo desfasado elimina un armario que en el servidor ya tiene prendas: el servidor lo rechaza y el armario reaparece en ese dispositivo con sus prendas. También con un armario llamado «Network room», cuyo mensaje de error parece de red: la sincronización no se detiene y los cambios siguientes llegan al servidor;
     - con «Añadir a un viaje» abierto se borra el viaje elegido: la hoja pasa a otro viaje sin romper la app;
     - con «Guardar outfit» abierto en Generar cambia el armario actual: la hoja se cierra y no se guarda un outfit vacío.
   - **Interfaz a 375 px:**

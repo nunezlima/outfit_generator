@@ -31,9 +31,9 @@ import type {
 
 /**
  * Tablas que se sincronizan, en orden de dependencias (padres primero).
- * user_settings va justo después de closets: en un dispositivo nuevo, el
- * armario predeterminado llega antes que las prendas y no se muestra un
- * momento otro armario.
+ * user_settings va después de closets (su predeterminado apunta a un armario)
+ * y antes que garments. Un dispositivo sin armarios descarga los ajustes antes
+ * que los armarios (ver pullOrder en sync.ts).
  */
 export const SYNC_TABLES = [
   'positions',

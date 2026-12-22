@@ -137,7 +137,7 @@ async function runOnce(): Promise<void> {
 
 // ─── Errores ───────────────────────────────────────────────────────────────
 
-interface ErrLike {
+export interface ErrLike {
   message?: string;
   status?: number;
   statusCode?: string | number;
@@ -152,10 +152,14 @@ export class SyncError extends Error {
   }
 }
 
-function classify(err: ErrLike | null | undefined, statusCode?: number): SyncError {
+/** ¿Se reintenta o es definitivo? (exportada para las pruebas) */
+export function classify(err: ErrLike | null | undefined, statusCode?: number): SyncError {
   const msg = err?.message ?? 'Error desconocido';
   const st = statusCode ?? err?.status ?? (err?.statusCode !== undefined ? Number(err.statusCode) : undefined);
-  const networkish = /fetch|network|load failed|timeout|aborted/i.test(msg);
+  // El texto solo cuenta si el error no trae código. Un rechazo del servidor
+  // trae código, y su mensaje puede incluir lo que escribió el usuario (p. ej.
+  // un armario llamado «Network»): no debe pasar por un fallo de red.
+  const networkish = !err?.code && /fetch|network|load failed|timeout|aborted/i.test(msg);
   // Sin estado, 0, 401 (token vencido: se renueva solo), 408, 429 y 5xx → reintentar.
   const transient = !navigator.onLine || networkish || st === undefined || Number.isNaN(st) || st === 0 || st === 401 || st === 408 || st === 429 || st >= 500;
   return new SyncError(msg, transient);
@@ -253,11 +257,26 @@ function isMissingTable(err: ErrLike | null | undefined): boolean {
   return err?.code === 'PGRST205' || err?.code === '42P01' || /could not find the table|does not exist/i.test(err?.message ?? '');
 }
 
+/**
+ * Orden de descarga. Un dispositivo sin armarios (recién iniciado) descarga
+ * los ajustes antes que los armarios: cuando llegan, el predeterminado ya
+ * está y nunca se toma otro como actual. Mientras tanto la app funciona como
+ * sin armarios (una prenda nueva va sin closet_id y el servidor la pone en el
+ * predeterminado). Con armarios se sigue SYNC_TABLES: así un armario nuevo
+ * llega antes que el ajuste que lo hace predeterminado.
+ */
+async function pullOrder(): Promise<readonly TableName[]> {
+  if ((await getDB().closets.count()) > 0) return SYNC_TABLES;
+  const rest = SYNC_TABLES.filter((t) => t !== 'user_settings');
+  const at = rest.indexOf('closets');
+  return [...rest.slice(0, at), 'user_settings', ...rest.slice(at)];
+}
+
 /** Descarga cambios. Devuelve las tablas que el servidor todavía no tiene. */
 async function pull(): Promise<TableName[]> {
   const sb = supabase!;
   const missing: TableName[] = [];
-  for (const table of SYNC_TABLES) {
+  for (const table of await pullOrder()) {
     const cursor = (await getMeta<string>(`cursor:${table}`)) ?? null;
     const since = cursor ? new Date(new Date(cursor).getTime() - CURSOR_MARGIN_MS).toISOString() : null;
     let maxSeen = cursor;

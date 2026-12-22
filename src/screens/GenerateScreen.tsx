@@ -157,8 +157,9 @@ function Generator({ garments }: { garments: Garment[] }) {
   const items = result?.ok ? result.items.filter((i) => byId.has(i.garmentId)) : [];
   const ids = items.map((i) => i.garmentId);
 
-  // Si el outfit desaparece con una hoja abierta (p. ej. cambió el armario
-  // actual desde otro dispositivo), la hoja se cierra: así no se guarda ni se
+  // Si el outfit se queda sin prendas (se movieron a otro armario, o cambió el
+  // armario actual desde otro dispositivo), no se ofrece guardarlo ni
+  // registrarlo, y una hoja abierta se cierra: así nunca se guarda ni se
   // registra un outfit vacío.
   const empty = ids.length === 0;
   useEffect(() => {
@@ -282,7 +283,7 @@ function Generator({ garments }: { garments: Garment[] }) {
 
       {slotError && <FailureCard failure={slotError} onClose={() => setSlotError(null)} />}
 
-      {result?.ok && (
+      {result?.ok && !empty && (
         <>
           {advice.tone !== 'none' && (
             <div className={`callout ${advice.tone === 'good' ? 'good' : 'warn'}`}>
