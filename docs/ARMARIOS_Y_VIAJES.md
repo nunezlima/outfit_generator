@@ -83,7 +83,8 @@ Idempotente, no destructiva y compatible con la app actual:
 - **Se pierden** los armarios, los viajes, sus maletas y sus outfits planeados. Si hay viajes o algún usuario tiene más de un armario, el script se detiene sin cambiar nada hasta que se descomenta su línea de confirmación.
 - **No toca** prendas, outfits, historial, ajustes ni fotos: no escribe ninguna fila de esas tablas.
 - **Conserva** las columnas `garments.closet_id` y `user_settings.default_closet_id`, sin clave foránea y sin efecto. Los dispositivos que ya sincronizaron tienen esas columnas en su copia local y las vuelven a enviar (la app manda filas completas); si las columnas desaparecieran, el servidor rechazaría sus cambios.
-- La migración se puede volver a aplicar encima: las prendas regresan a un "Armario principal" nuevo. Para eso se pega en *SQL Editor*: la Action no la vuelve a aplicar sola, porque su versión sigue en el historial de migraciones. Si se prefiere la Action, antes hay que borrar ese registro con `supabase migration repair --status reverted 20261220000001`.
+- La migración se puede volver a aplicar encima: las prendas regresan a un "Armario principal" nuevo. Para eso se pega en *SQL Editor*: la Action no la vuelve a aplicar sola, porque su versión sigue en el historial de migraciones. Si se prefiere la Action, antes hay que borrar ese registro con `npx supabase migration repair --status reverted 20261220000001` y luego correrla a mano (*Run workflow*).
+- Después de volver a aplicarla, en cada dispositivo que ya usó la versión nueva hay que esperar a que no queden cambios por enviar, cerrar sesión y volver a entrar. Esos dispositivos conservan en su copia local los armarios y viajes que borró la reversión: sin ese paso muestran un armario vacío de más (se puede eliminar en *Ajustes → Armarios*), y un viaje viejo que se edite vuelve a subirse.
 
 ### Pruebas de la base (`npm run test:rls`)
 
@@ -107,7 +108,7 @@ Corren en un Postgres desechable y sin red, también en la CI:
   - nuevos: `Closet`, `Trip` y `TripOutfit`;
   - `Garment.closet_id?` y `UserSettings.default_closet_id?`, opcionales por las filas antiguas.
 - **`db.ts`:**
-  - `SYNC_TABLES` con `closets` y `user_settings` antes de `garments` (en un dispositivo nuevo, el predeterminado llega antes que las prendas), y `trips` y `trip_outfits` después de `outfits`;
+  - `SYNC_TABLES` con `closets` y `user_settings` antes de `garments`, y `trips` y `trip_outfits` después de `outfits`;
   - Dexie `version(3)` con los nuevos almacenes y el índice `closet_id`.
 - **`repo.ts`:**
   - Armarios:
@@ -124,7 +125,10 @@ Corren en un Postgres desechable y sin red, también en la CI:
     - `createTripOutfit`, `updateTripOutfit` y `deleteTripOutfit`.
     - `addOutfitToTrip(viaje, prendas, día | null, nombre, outfitDeOrigen)`: con día crea el outfit; sin día solo suma las prendas a la maleta. En los dos casos, sin duplicar.
   - `deleteGarments` limpia también maletas y outfits de viajes.
-- **`sync.ts`:** si el servidor rechaza eliminar un armario (otro dispositivo le agregó prendas), se vuelven a descargar todos los armarios para que reaparezca. El resto de la sincronización no cambia.
+- **`sync.ts`** (el resto de la sincronización no cambia):
+  - Un dispositivo que aún no tiene armarios descarga los ajustes antes que los armarios: cuando llegan, el predeterminado ya está, así que nunca se toma otro como actual. Mientras tanto la app funciona como sin armarios, y una prenda creada entonces va sin `closet_id` (el servidor la pone en el predeterminado).
+  - Si el servidor rechaza eliminar un armario (otro dispositivo le agregó prendas), se vuelven a descargar todos los armarios para que reaparezca.
+  - Un rechazo del servidor que trae código de error se clasifica por su estado HTTP y no por su texto. El texto puede incluir el nombre de un armario (p. ej. «Network»): si contara, ese rechazo parecería un fallo de red y detendría la sincronización.
 - **`hooks.ts`:**
   - `useClosets`, `useTrips`, `useTrip`, `useTripOutfits(tripId)`, `useTripOutfit` y `useAllTripOutfits`.
   - `useGarments()` **sigue devolviendo todas** las prendas, porque se usa para buscar prendas por id (outfits guardados, reglas, conteos).

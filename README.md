@@ -199,7 +199,7 @@ La Action [`.github/workflows/supabase-migrations.yml`](.github/workflows/supaba
 3. Súbela a `main`. La Action la aplica sola; revisa la pestaña **Actions**.
 4. Si la app necesita la columna nueva, sube primero la migración y después el código (la versión anterior de la app debe seguir funcionando con la base nueva).
 
-**Revertir una migración:** las que lo permiten traen un script en [`supabase/rollback`](supabase/rollback). No se aplica solo: primero regresa la app a la versión anterior en Vercel (*Deployments* → versión anterior → **Instant Rollback**) y después pega el script en *SQL Editor* → **Run**. Cada script explica qué conserva y qué se pierde, y `npm run test:rls` lo prueba (revierte, compara el esquema y vuelve a aplicar). Para volver a aplicar una migración revertida, pégala en *SQL Editor*: la Action no la repite, porque sigue en el historial de migraciones.
+**Revertir una migración:** las que lo permiten traen un script en [`supabase/rollback`](supabase/rollback). No se aplica solo: primero regresa la app a la versión anterior en Vercel (*Deployments* → versión anterior → **Instant Rollback**) y después pega el script en *SQL Editor* → **Run**. Cada script explica qué conserva y qué se pierde, y `npm run test:rls` lo prueba (revierte, compara el esquema y vuelve a aplicar). Para volver a aplicar una migración revertida, pégala en *SQL Editor* (la Action no la repite, porque sigue en el historial de migraciones) y después sigue los pasos que indica su script de reversión.
 
 **Respaldo:** de vez en cuando, *Ajustes → Respaldo → Exportar* y guarda el `.zip` en un lugar privado (incluye tus fotos).
 
