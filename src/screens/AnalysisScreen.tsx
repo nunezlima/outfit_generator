@@ -10,6 +10,7 @@ import { usePrefs } from '../data/hooks';
 import { deleteGarments, resetGarmentStats, setStatus, updatePrefs } from '../data/repo';
 import { formatExpected, MIN_LOGGED_DAYS, summaryReason, UNDERUSED_RATIO, type AnalysisRow, type WardrobeAnalysis } from '../domain/analysis';
 import { monthKey, monthName, relativeDays } from '../domain/dates';
+import { ClosetNote } from '../ui/ClosetNote';
 import { EmptyState, Loading, NumberStepper, Page, Tabs } from '../ui/common';
 import { useFeedback } from '../ui/feedback';
 import { GarmentPhoto, GarmentRow } from '../ui/GarmentViews';
@@ -39,6 +40,7 @@ export function AnalysisScreen() {
       }
     >
       <div className="stack-lg">
+        <ClosetNote what="Analiza" />
         <div className="spread">
           <span className="hint">Periodo analizado: últimos</span>
           <div className="row">

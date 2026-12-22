@@ -1,9 +1,8 @@
-// Cesto de ropa sucia: marcar prendas (una, varias o todas) como lavadas, y
-// mandar prendas al cesto a mano.
+// Cesto de ropa sucia del armario actual: marcar prendas (una, varias o
+// todas) como lavadas, y mandar prendas al cesto a mano.
 
 import { Check, Plus, Sparkles, WashingMachine } from 'lucide-react';
 import { useMemo, useState } from 'react';
-import { useGarments } from '../data/hooks';
 import { setStatus, washGarments } from '../data/repo';
 import type { UUID } from '../domain/types';
 import { CheckBox, EmptyState, Loading, Page } from '../ui/common';
@@ -11,9 +10,11 @@ import { useFeedback } from '../ui/feedback';
 import { GarmentPicker } from '../ui/GarmentPicker';
 import { GarmentPhoto } from '../ui/GarmentViews';
 import { useCatalogIndex } from '../ui/CatalogContext';
+import { useCurrentGarments } from '../ui/ClosetContext';
+import { ClosetNote } from '../ui/ClosetNote';
 
 export function LaundryScreen() {
-  const garments = useGarments();
+  const garments = useCurrentGarments();
   const idx = useCatalogIndex();
   const { toast } = useFeedback();
   const [selected, setSelected] = useState<Set<UUID>>(new Set());
@@ -43,6 +44,7 @@ export function LaundryScreen() {
 
   return (
     <Page title="Cesto">
+      <ClosetNote what="Muestra" />
       {dirty.length === 0 ? (
         <EmptyState icon={<Sparkles />} title="¡Todo limpio!" text="Cuando una prenda llegue a su límite de usos aparecerá aquí. También puedes mandar prendas a mano.">
           <button className="btn" onClick={() => setAdding(true)}>

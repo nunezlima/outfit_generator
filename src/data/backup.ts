@@ -7,9 +7,13 @@
 //
 // Al importar se reescribe user_id y la carpeta de las fotos al usuario
 // actual, así el respaldo sirve también para mudarte a otro proyecto.
+//
+// Versión 2: agrega armarios, viajes y outfits de viajes. Los respaldos v1
+// (sin armarios) se siguen aceptando: sus prendas van al armario actual.
 // ═══════════════════════════════════════════════════════════════════════════
 
 import JSZip from 'jszip';
+import { resolveCurrentCloset, sortClosets } from '../domain/closets';
 import { orderedPair } from '../domain/compat';
 import { SYNC_TABLES, getDB, getUserId, type RowByTable, type TableName } from './db';
 import { getPhotoBlob, removePhoto, storeRawPhoto, thumbPathOf } from './photos';
@@ -17,7 +21,7 @@ import { saveRows, softDelete } from './repo';
 import { scheduleSync, syncNow } from './sync';
 
 const FORMAT = 'guardarropa-backup';
-const VERSION = 1;
+const VERSION = 2;
 
 type Progress = (message: string) => void;
 
@@ -91,7 +95,7 @@ export async function exportBackup(progress: Progress = () => {}): Promise<Blob>
 type Tables = BackupData['tables'];
 
 /** Tablas cuya clave primaria es un id propio (las de reglas usan el par). */
-const ID_TABLES: TableName[] = ['positions', 'garment_types', 'styles', 'garments', 'presets', 'outfit_events', 'occasions', 'perfumes', 'outfits', 'wear_log', 'garment_events'];
+const ID_TABLES: TableName[] = ['positions', 'garment_types', 'styles', 'closets', 'garments', 'presets', 'outfit_events', 'occasions', 'perfumes', 'outfits', 'trips', 'trip_outfits', 'wear_log', 'garment_events'];
 
 /**
  * Da id NUEVOS a todas las filas y reescribe cada referencia. Se usa al
@@ -117,6 +121,8 @@ export function remapIds(tables: Tables, newId: () => string = () => crypto.rand
         case 'garments':
           row.type_id = m(r.type_id);
           row.style_ids = ms(r.style_ids);
+          // Respaldos v1: sin la columna (se asigna al importar).
+          if ('closet_id' in r) row.closet_id = r.closet_id ? m(r.closet_id) : null;
           break;
         case 'style_compat':
           [row.style_a, row.style_b] = pair(r.style_a, r.style_b);
@@ -149,6 +155,20 @@ export function remapIds(tables: Tables, newId: () => string = () => crypto.rand
           row.garment_ids = ms(r.garment_ids);
           row.outfit_id = r.outfit_id ? m(r.outfit_id) : null;
           row.perfume_id = r.perfume_id ? m(r.perfume_id) : null;
+          break;
+        case 'trips':
+          row.suitcase_garment_ids = ms(r.suitcase_garment_ids ?? []);
+          break;
+        case 'trip_outfits':
+          row.trip_id = m(r.trip_id);
+          row.garment_ids = ms(r.garment_ids ?? []);
+          // Solo si ese outfit viene en el respaldo. Si se borró, la referencia
+          // apuntaría a una fila que no existe en la cuenta de destino y el
+          // servidor rechazaría el outfit del viaje (es informativa).
+          row.source_outfit_id = typeof r.source_outfit_id === 'string' && map.has(r.source_outfit_id) ? map.get(r.source_outfit_id) : null;
+          break;
+        case 'user_settings':
+          if ('default_closet_id' in r) row.default_closet_id = r.default_closet_id ? m(r.default_closet_id) : null;
           break;
       }
       return row;
@@ -185,11 +205,16 @@ export async function importBackup(file: Blob, replace: boolean, progress: Progr
   const toMine = (path: unknown) => (typeof path === 'string' && isSafePhotoPath(relative(path)) ? `${uid}/${relative(path)}` : null);
   const db = getDB();
 
+  // Un respaldo v1 no trae armarios: se conservan los actuales (si no, te
+  // quedarías sin ninguno) y sus prendas van al armario actual.
+  const bringsClosets = (data.tables.closets ?? []).length > 0;
+
   if (replace) {
     progress('Borrando datos actuales…');
     const keep = new Set(allPhotoPaths(data.tables).map(relative));
     for (const t of [...SYNC_TABLES].reverse()) {
       if (t === 'user_settings') continue;
+      if (t === 'closets' && !bringsClosets) continue;
       const rows = (await db.table(t).toArray()) as RowByTable[typeof t][];
       if (t === 'garments') for (const g of rows as RowByTable['garments'][]) if (g.photo_path && !keep.has(relative(g.photo_path))) await removePhoto(g.photo_path);
       if (t === 'outfits') for (const o of rows as RowByTable['outfits'][]) for (const p of o.photo_paths) if (!keep.has(relative(p))) await removePhoto(p);
@@ -203,12 +228,36 @@ export async function importBackup(file: Blob, replace: boolean, progress: Progr
     const rows = tables[t] ?? [];
     if (rows.length === 0) continue;
     progress(`Importando ${t}… (${rows.length})`);
-    const fixed = rows.map((r) => {
+    // Se calcula aquí porque los armarios se importan antes que las prendas.
+    const closets = t === 'garments' || t === 'user_settings' ? await closetsNow() : null;
+    const fixed: Record<string, unknown>[] = [];
+    for (const r of rows) {
       const row: Record<string, unknown> = { ...r, user_id: uid, deleted_at: null };
       if (t === 'garments' && typeof row.photo_path === 'string') row.photo_path = toMine(row.photo_path);
       if (t === 'outfits' && Array.isArray(row.photo_paths)) row.photo_paths = row.photo_paths.map(toMine).filter((p): p is string => p !== null);
-      return row;
-    });
+      if (t === 'garments' && closets) {
+        // Sin armario (respaldo v1) o con uno que no existe: el que ya tenía
+        // la prenda en este dispositivo o, si es nueva, el armario actual.
+        // Sin armarios todavía, no se manda la columna.
+        if (typeof row.closet_id !== 'string' || !closets.live.has(row.closet_id)) {
+          const mine = await db.garments.get(String(row.id));
+          const keepId = mine?.closet_id && closets.live.has(mine.closet_id) ? mine.closet_id : closets.current;
+          if (keepId) row.closet_id = keepId;
+          else delete row.closet_id;
+        }
+      }
+      if (t === 'user_settings' && closets) {
+        // Se combina con la fila actual: un respaldo v1 no trae el armario
+        // predeterminado, y uno que no existe haría fallar el envío.
+        const mine = await db.user_settings.get(uid);
+        const wanted = typeof row.default_closet_id === 'string' && closets.live.has(row.default_closet_id) ? row.default_closet_id : undefined;
+        Object.assign(row, { ...mine, ...row, user_id: uid, deleted_at: null });
+        if (wanted) row.default_closet_id = wanted;
+        else if (mine && 'default_closet_id' in mine) row.default_closet_id = mine.default_closet_id ?? null;
+        else delete row.default_closet_id;
+      }
+      fixed.push(row);
+    }
     for (let i = 0; i < fixed.length; i += 500) await saveRows(t, fixed.slice(i, i + 500) as never);
     count += fixed.length;
   }
@@ -232,4 +281,12 @@ export async function importBackup(file: Blob, replace: boolean, progress: Progr
   }
   scheduleSync(200);
   return { rows: count, photos, missingPhotos: missing };
+}
+
+/** Armarios vivos en este momento y el actual. */
+async function closetsNow(): Promise<{ live: Set<string>; current: string | null }> {
+  const db = getDB();
+  const sorted = sortClosets(await db.closets.toArray());
+  const settings = await db.user_settings.get(getUserId());
+  return { live: new Set(sorted.map((c) => c.id)), current: resolveCurrentCloset(sorted, settings?.default_closet_id)?.id ?? null };
 }

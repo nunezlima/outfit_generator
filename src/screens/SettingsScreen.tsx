@@ -1,8 +1,9 @@
-// Ajustes: cuenta y sincronización, tema, categorías, eventos, reglas,
-// parámetros del análisis, respaldo, datos de ejemplo y caché.
+// Ajustes: cuenta y sincronización, tema, armarios, categorías, eventos,
+// reglas, parámetros del análisis, respaldo, datos de ejemplo y caché.
 
 import {
   ChevronRight,
+  DoorClosed,
   Download,
   HardDrive,
   Link2,
@@ -23,9 +24,10 @@ import { useAuth, useSession } from '../app/auth';
 import { useTheme, type ThemeChoice } from '../app/theme';
 import { useFailedOps, useGarments, useOutboxCounts, usePrefs } from '../data/hooks';
 import { clearPhotoCache } from '../data/photos';
-import { discardFailed, retryFailed, updatePrefs } from '../data/repo';
+import { discardFailed, retryFailed, setDefaultCloset, updatePrefs } from '../data/repo';
 import { loadSampleData, removeSampleData } from '../data/sample';
 import { syncNow, useSyncStatus } from '../data/sync';
+import { useClosetIndex } from '../ui/ClosetContext';
 import { CheckBox, NumberStepper, Page, Segmented } from '../ui/common';
 import { useFeedback } from '../ui/feedback';
 import { PerfumeIcon } from '../ui/icons';
@@ -37,6 +39,7 @@ export function SettingsScreen() {
       <div className="stack-lg">
         <AccountSection />
         <AppearanceSection />
+        <ClosetsSection />
         <section className="stack" style={{ gap: 8 }}>
           <h2>Personalizar</h2>
           <div className="card-list">
@@ -79,6 +82,53 @@ export function SettingsScreen() {
         <p className="hint center">Guardarropa v{__APP_VERSION__}</p>
       </div>
     </Page>
+  );
+}
+
+function ClosetsSection() {
+  const closets = useClosetIndex();
+  const { toast } = useFeedback();
+  return (
+    <section className="stack" style={{ gap: 8 }}>
+      <h2>Armarios</h2>
+      {closets.ready && closets.current && (
+        <div className="card stack">
+          <div className="field">
+            <label htmlFor="s-closet">Armario predeterminado</label>
+            <select
+              id="s-closet"
+              className="select"
+              value={closets.current.id}
+              onChange={(e) => {
+                const c = closets.byId.get(e.target.value);
+                void setDefaultCloset(e.target.value)
+                  .then(() => toast(`Ahora usas «${c?.name ?? 'el armario'}»`))
+                  .catch((err: unknown) => toast(err instanceof Error ? err.message : String(err)));
+              }}
+            >
+              {closets.closets.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
+            </select>
+            <span className="hint">Armario, Generar, Cesto y Análisis usan solo sus prendas. Se guarda en tu cuenta.</span>
+          </div>
+        </div>
+      )}
+      <div className="card-list">
+        <Link to="/ajustes/armarios" className="list-item">
+          <DoorClosed width={20} />
+          <span className="grow">
+            Gestión de armarios
+            <span className="small muted" style={{ display: 'block' }}>
+              {closets.ready ? `${closets.closets.length} ${closets.closets.length === 1 ? 'armario' : 'armarios'} · crear, renombrar, eliminar` : 'Disponible al sincronizar con el servidor'}
+            </span>
+          </span>
+          <ChevronRight width={18} />
+        </Link>
+      </div>
+    </section>
   );
 }
 
