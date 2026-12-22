@@ -30,7 +30,7 @@
 -- Después, en cada dispositivo que ya usó la versión nueva de la app, espera
 -- a que no queden cambios por enviar, cierra sesión y vuelve a entrar. Esos
 -- dispositivos conservan los armarios y viajes que borró esta reversión: sin
--- ese paso muestran un armario vacío de más (se puede eliminar en Ajustes →
+-- ese paso muestran armarios vacíos de más (se pueden eliminar en Ajustes →
 -- Armarios), y un viaje viejo que se edite vuelve a subirse.
 --
 -- Si hay viajes o algún usuario tiene más de un armario, se detiene sin
