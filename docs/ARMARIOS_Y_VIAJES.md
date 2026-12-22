@@ -84,7 +84,7 @@ Idempotente, no destructiva y compatible con la app actual:
 - **No toca** prendas, outfits, historial, ajustes ni fotos: no escribe ninguna fila de esas tablas.
 - **Conserva** las columnas `garments.closet_id` y `user_settings.default_closet_id`, sin clave foránea y sin efecto. Los dispositivos que ya sincronizaron tienen esas columnas en su copia local y las vuelven a enviar (la app manda filas completas); si las columnas desaparecieran, el servidor rechazaría sus cambios.
 - La migración se puede volver a aplicar encima: las prendas regresan a un "Armario principal" nuevo. Para eso se pega en *SQL Editor*: la Action no la vuelve a aplicar sola, porque su versión sigue en el historial de migraciones. Si se prefiere la Action, antes hay que borrar ese registro con `npx supabase migration repair --status reverted 20261220000001` y luego correrla a mano (*Run workflow*).
-- Después de volver a aplicarla, en cada dispositivo que ya usó la versión nueva hay que esperar a que no queden cambios por enviar, cerrar sesión y volver a entrar. Esos dispositivos conservan en su copia local los armarios y viajes que borró la reversión: sin ese paso muestran un armario vacío de más (se puede eliminar en *Ajustes → Armarios*), y un viaje viejo que se edite vuelve a subirse.
+- Después de volver a aplicarla, en cada dispositivo que ya usó la versión nueva hay que esperar a que no queden cambios por enviar, cerrar sesión y volver a entrar. Esos dispositivos conservan en su copia local los armarios y viajes que borró la reversión: sin ese paso muestran armarios vacíos de más (se pueden eliminar en *Ajustes → Armarios*), y un viaje viejo que se edite vuelve a subirse.
 
 ### Pruebas de la base (`npm run test:rls`)
 
