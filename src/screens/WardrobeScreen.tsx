@@ -1,9 +1,10 @@
-// Guardarropa: cuadrícula con fotos, búsqueda y filtros (tipo, estilo,
-// color y estado). Los filtros viven en la URL y además se recuerdan (ver
-// app/wardrobeView.ts) para conservarse al editar una prenda y volver.
-// Modo selección: elegir varias prendas y editarlas juntas.
+// Armario (antes "Guardarropa"): cuadrícula con fotos, búsqueda y filtros
+// (tipo, estilo, color y estado) de las prendas del armario actual. Los
+// filtros viven en la URL y además se recuerdan (ver app/wardrobeView.ts)
+// para conservarse al editar una prenda y volver.
+// Modo selección: elegir varias prendas y editarlas o moverlas juntas.
 
-import { Check, CheckSquare, Pencil, Plus, Shirt, SlidersHorizontal, Sparkles, X } from 'lucide-react';
+import { ArrowRightLeft, Check, CheckSquare, DoorClosed, Pencil, Plus, Shirt, SlidersHorizontal, Sparkles, X } from 'lucide-react';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { getWardrobeView, rememberWardrobeScroll, rememberWardrobeSearch } from '../app/wardrobeView';
@@ -11,8 +12,10 @@ import { useGarments } from '../data/hooks';
 import { getColor, PALETTE } from '../domain/colors';
 import type { Garment } from '../domain/types';
 import { useCatalogIndex } from '../ui/CatalogContext';
+import { useClosetIndex, useCurrentGarments } from '../ui/ClosetContext';
 import { Chip, EmptyState, Loading, Page, SearchInput, normalize } from '../ui/common';
 import { GarmentCard } from '../ui/GarmentViews';
+import { MoveGarmentsSheet } from '../ui/MoveGarmentsSheet';
 import { Sheet } from '../ui/Sheet';
 import { BulkEditSheet } from './wardrobe/BulkEditSheet';
 
@@ -27,7 +30,9 @@ const STATUS_OPTIONS: { value: StatusFilter; label: string }[] = [
 ];
 
 export function WardrobeScreen() {
-  const garments = useGarments();
+  const allGarments = useGarments();
+  const garments = useCurrentGarments();
+  const closets = useClosetIndex();
   const idx = useCatalogIndex();
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
@@ -35,6 +40,7 @@ export function WardrobeScreen() {
   const [selecting, setSelecting] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(() => new Set());
   const [bulkOpen, setBulkOpen] = useState(false);
+  const [moveOpen, setMoveOpen] = useState(false);
 
   // Al entrar sin filtros en la URL (barra de navegación, botón Volver),
   // recuperar los últimos que usaste.
@@ -101,7 +107,10 @@ export function WardrobeScreen() {
     });
   }, [garments, q, status, typeId, styleId, color, idx]);
 
-  if (!garments) return <Loading />;
+  if (!garments || !allGarments) return <Loading />;
+  const title = closets.current?.name ?? 'Armario';
+  // El armario actual está vacío pero hay prendas en otros.
+  const elsewhere = garments.length === 0 && allGarments.length > 0;
 
   const toggle = (id: string) =>
     setSelected((cur) => {
@@ -125,7 +134,7 @@ export function WardrobeScreen() {
 
   return (
     <Page
-      title={selecting ? `${selected.size} ${selected.size === 1 ? 'seleccionada' : 'seleccionadas'}` : 'Guardarropa'}
+      title={selecting ? `${selected.size} ${selected.size === 1 ? 'seleccionada' : 'seleccionadas'}` : title}
       actions={
         garments.length > 0 &&
         (selecting ? (
@@ -139,7 +148,16 @@ export function WardrobeScreen() {
         ))
       }
     >
-      {garments.length === 0 ? (
+      {elsewhere ? (
+        <EmptyState icon={<DoorClosed />} title="Este armario está vacío" text={`Tus otras prendas están en otros armarios. Agrega prendas a «${title}», muévelas aquí o cambia el armario predeterminado.`}>
+          <button className="btn primary" onClick={() => navigate('/guardarropa/nueva')}>
+            <Plus /> Agregar prenda
+          </button>
+          <button className="btn ghost" onClick={() => navigate('/ajustes/armarios')}>
+            <DoorClosed /> Cambiar de armario
+          </button>
+        </EmptyState>
+      ) : garments.length === 0 ? (
         <EmptyState icon={<Shirt />} title="Aún no tienes prendas" text="Agrega tu ropa con foto, tipo y estilos para empezar a generar outfits.">
           <button className="btn primary" onClick={() => navigate('/guardarropa/nueva')}>
             <Plus /> Agregar prenda
@@ -216,12 +234,24 @@ export function WardrobeScreen() {
 
       {selecting ? (
         <div className="select-bar">
+          {/* Con «Mover» no caben el contador y tres botones: el título ya dice cuántas van. */}
           <span className="small">
-            {selected.size === 0 ? 'Toca las prendas para elegirlas' : `${selected.size} ${selected.size === 1 ? 'prenda' : 'prendas'}`}
+            {selected.size === 0
+              ? closets.multi
+                ? 'Elige prendas'
+                : 'Toca las prendas para elegirlas'
+              : closets.multi
+                ? null
+                : `${selected.size} ${selected.size === 1 ? 'prenda' : 'prendas'}`}
           </span>
           {selected.size > 0 && (
             <button className="btn sm ghost" onClick={() => setSelected(new Set())}>
               Ninguna
+            </button>
+          )}
+          {closets.multi && (
+            <button className="btn sm" disabled={selected.size === 0} onClick={() => setMoveOpen(true)}>
+              <ArrowRightLeft /> Mover
             </button>
           )}
           <button className="btn sm primary" disabled={selected.size === 0} onClick={() => setBulkOpen(true)}>
@@ -235,6 +265,7 @@ export function WardrobeScreen() {
       )}
 
       {bulkOpen && <BulkEditSheet garments={selectedGarments} onClose={() => setBulkOpen(false)} onDone={() => { setBulkOpen(false); exitSelection(); }} />}
+      {moveOpen && <MoveGarmentsSheet garments={selectedGarments} onClose={() => setMoveOpen(false)} onDone={exitSelection} />}
 
       {filtersOpen && (
         <Sheet

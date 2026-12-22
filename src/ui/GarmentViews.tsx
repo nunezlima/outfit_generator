@@ -51,7 +51,7 @@ export function StatusBadge({ status }: { status: Garment['status'] }) {
   return null;
 }
 
-export function GarmentCard({ garment, onClick, selected, dim, corner }: { garment: Garment; onClick?: () => void; selected?: boolean; dim?: boolean; corner?: ReactNode }) {
+export function GarmentCard({ garment, onClick, selected, dim, corner, sub }: { garment: Garment; onClick?: () => void; selected?: boolean; dim?: boolean; corner?: ReactNode; sub?: ReactNode }) {
   const idx = useCatalogIndex();
   return (
     <button type="button" className={`garment-card${selected ? ' selected' : ''}${dim ? ' dim' : ''}`} onClick={onClick}>
@@ -66,6 +66,7 @@ export function GarmentCard({ garment, onClick, selected, dim, corner }: { garme
           <ColorSwatch color={garment.color} size={11} />
           <span className="ellipsis">{idx.typeName(garment.type_id)}</span>
         </div>
+        {sub && <div className="meta">{sub}</div>}
       </div>
     </button>
   );

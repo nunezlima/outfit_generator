@@ -94,3 +94,56 @@ describe('respaldo: reasignación de id al restaurar', () => {
     expect(cfg.weather).toBe('hot');
   });
 });
+
+describe('respaldo v2: armarios y viajes', () => {
+  const u = 'user-1';
+  const row = (extra: Record<string, unknown>) => ({ user_id: u, created_at: 'x', updated_at: 'x', deleted_at: null, ...extra });
+  const tables = {
+    closets: [row({ id: 'c1', name: 'Casa', location: null, sort_order: 10 }), row({ id: 'c2', name: 'Playa', location: 'Acapulco', sort_order: 20 })],
+    garments: [row({ id: 'g1', type_id: 't1', style_ids: [], closet_id: 'c1' }), row({ id: 'g2', type_id: 't1', style_ids: [], closet_id: 'c2' }), row({ id: 'g3', type_id: 't1', style_ids: [], closet_id: null })],
+    outfits: [row({ id: 'o1', garment_ids: ['g1', 'g2'] })],
+    trips: [row({ id: 'tr1', name: 'Viaje', days: 2, start_date: null, end_date: null, notes: null, suitcase_garment_ids: ['g1', 'g2'] })],
+    trip_outfits: [
+      row({ id: 'to1', trip_id: 'tr1', day_number: 1, name: null, garment_ids: ['g2'], source_outfit_id: 'o1', sort_order: 10 }),
+      row({ id: 'to2', trip_id: 'tr1', day_number: 2, name: 'Cena', garment_ids: [], source_outfit_id: null, sort_order: 10 }),
+    ],
+    user_settings: [row({ prefs: {}, default_closet_id: 'c2' })],
+  };
+
+  it('reasigna armarios, maleta, outfits del viaje y armario predeterminado', () => {
+    let n = 0;
+    const out = remapIds(tables, () => `n${n++}`);
+    const id = (t: keyof typeof out, i = 0) => String(out[t]![i].id);
+    const [c1, c2] = [id('closets', 0), id('closets', 1)];
+    const [g1, g2] = [id('garments', 0), id('garments', 1)];
+    expect(c1).not.toBe('c1');
+    expect(out.garments!.map((g) => g.closet_id)).toEqual([c1, c2, null]);
+    expect(out.trips![0].suitcase_garment_ids).toEqual([g1, g2]);
+    expect(out.trip_outfits![0].trip_id).toBe(id('trips'));
+    expect(out.trip_outfits![0].garment_ids).toEqual([g2]);
+    expect(out.trip_outfits![0].source_outfit_id).toBe(id('outfits'));
+    expect(out.trip_outfits![1].source_outfit_id).toBeNull();
+    expect(out.user_settings![0].default_closet_id).toBe(c2);
+    // Todos los id son nuevos y no se repiten.
+    const all = (['closets', 'garments', 'outfits', 'trips', 'trip_outfits'] as const).flatMap((t) => out[t]!.map((r) => String(r.id)));
+    expect(new Set(all).size).toBe(all.length);
+    expect(all.some((x) => ['c1', 'c2', 'g1', 'g2', 'g3', 'o1', 'tr1', 'to1', 'to2'].includes(x))).toBe(false);
+  });
+
+  it('un outfit del viaje cuyo outfit de origen se borró queda sin origen (si no, el servidor lo rechazaría)', () => {
+    const withDeleted = { ...tables, trip_outfits: [row({ id: 'to3', trip_id: 'tr1', day_number: 1, name: null, garment_ids: ['g1'], source_outfit_id: 'o-borrado', sort_order: 20 })] };
+    let n = 0;
+    const out = remapIds(withDeleted, () => `n${n++}`);
+    expect(out.trip_outfits![0].source_outfit_id).toBeNull();
+    expect(out.trip_outfits![0].trip_id).toBe(String(out.trips![0].id));
+  });
+
+  it('un respaldo v1 (sin armarios) no inventa columnas: el armario se asigna al importar', () => {
+    const v1 = { garments: [row({ id: 'g1', type_id: 't1', style_ids: [] })], user_settings: [row({ prefs: { unusedDays: 30 } })] };
+    const out = remapIds(v1, () => 'nuevo');
+    expect('closet_id' in out.garments![0]).toBe(false);
+    expect('default_closet_id' in out.user_settings![0]).toBe(false);
+    expect(out.closets).toEqual([]);
+    expect(out.trips).toEqual([]);
+  });
+});

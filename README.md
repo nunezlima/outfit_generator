@@ -9,6 +9,8 @@ con Supabase cuando vuelve internet.
 - **Perfume del outfit**: cada ocasión tiene perfumes para calor, templado y frío (principal y secundarios). El clima del perfume se sugiere según el mes y es independiente del de la ropa.
 - **Outfits guardados** con favoritos, etiquetas, fotos tuyas usándolos y aviso de “no disponible”.
 - **Cesto de ropa sucia** automático, **calendario** de lo que te pusiste y **análisis** de prendas evitadas o poco usadas, con un resumen mensual.
+- **Varios armarios** (p. ej. tu casa y la casa de playa): cada prenda vive en uno y la mueves sin copiarla. Armario, Generar, Cesto y Análisis usan el **armario predeterminado** que eliges en *Ajustes*; los outfits guardados, el historial y los viajes ven todos.
+- **Viajes:** arma **Mi maleta** con prendas de todos tus armarios (solo referencias: nada se mueve ni se duplica) y decide en el **Planificador** qué ponerte cada día. También puedes mandar a un viaje un outfit generado o uno guardado.
 - **Respaldo** completo (datos + fotos) en un `.zip`.
 
 > La propuesta de diseño (modelo de datos, esquema y lógica del generador) está en [`docs/DISENO.md`](docs/DISENO.md).
@@ -69,6 +71,7 @@ Todo el esquema está versionado en [`supabase/migrations`](supabase/migrations)
 | `…0003_catalogo_inicial.sql` | Función que crea tus categorías y reglas iniciales la primera vez que entras |
 | `…0929000001_clima_y_capa_intermedia.sql` | Clima por prenda y capa intermedia |
 | `…1027000001_eventos_y_perfumes.sql` | Eventos, ocasiones, perfumes y el perfume del día en el historial |
+| `…1220000001_armarios_y_viajes.sql` | Armarios (cada prenda vive en uno; tus prendas actuales pasan a “Armario principal”), viajes con su maleta y outfits planeados por día |
 
 Elige **una** de estas dos formas:
 
@@ -194,8 +197,11 @@ La Action [`.github/workflows/supabase-migrations.yml`](.github/workflows/supaba
    npx supabase migration new agregar_campo_marca
    ```
    Se crea `supabase/migrations/<fecha>_agregar_campo_marca.sql`; escribe ahí tu SQL (y recuerda RLS si creas tablas nuevas).
-2. Súbela a `main`. La Action la aplica sola; revisa la pestaña **Actions**.
-3. Si la app necesita la columna nueva, sube el código en el mismo cambio o justo después.
+2. Pruébala en local con `npm run test:rls` (Docker): aplica todas las migraciones en un Postgres desechable. Si agregas `supabase/rls-tests/antes-de/<misma migración>.sql`, carga esos datos justo antes y puedes comprobar que la migración no pierde nada.
+3. Súbela a `main`. La Action la aplica sola; revisa la pestaña **Actions**.
+4. Si la app necesita la columna nueva, sube primero la migración y después el código (la versión anterior de la app debe seguir funcionando con la base nueva).
+
+**Revertir una migración:** las que lo permiten traen un script en [`supabase/rollback`](supabase/rollback). No se aplica solo: primero regresa la app a la versión anterior en Vercel (*Deployments* → versión anterior → **Instant Rollback**) y después pega el script en *SQL Editor* → **Run**. Cada script explica qué conserva y qué se pierde, y `npm run test:rls` lo prueba (revierte, compara el esquema y vuelve a aplicar). Para volver a aplicar una migración revertida, pégala en *SQL Editor* (la Action no la repite, porque sigue en el historial de migraciones) y después sigue los pasos que indica su script de reversión.
 
 **Respaldo:** de vez en cuando, *Ajustes → Respaldo → Exportar* y guarda el `.zip` en un lugar privado (incluye tus fotos).
 
@@ -256,7 +262,7 @@ npm run dev               # abre http://localhost:5173
 |---|---|
 | `npm run dev` | Servidor de desarrollo |
 | `npm test` | Pruebas unitarias (generador, compatibilidad, análisis, cesto, respaldo, cabeceras de seguridad) |
-| `npm run test:rls` | Aplica las migraciones en un Postgres desechable (Docker, sin red) y prueba que un usuario no pueda leer ni modificar datos de otro |
+| `npm run test:rls` | Aplica las migraciones en un Postgres desechable (Docker, sin red) y prueba que un usuario no pueda leer ni modificar datos de otro, que las migraciones conserven los datos existentes y que las reversiones funcionen |
 | `npm run typecheck` | Revisa tipos de TypeScript |
 | `npm run lint` | Revisión de estilo (oxlint) |
 | `npm run build` | Compila la versión de producción en `dist/` |
@@ -304,11 +310,13 @@ src/
   app/           Sesión, tema, estado del generador, rutas
 supabase/
   migrations/    Esquema versionado (se aplica con la GitHub Action)
-  rls-tests/     Prueba de aislamiento entre usuarios (npm run test:rls)
+  rollback/      Scripts para revertir una migración a mano (probados en npm run test:rls)
+  rls-tests/     Pruebas de la base: aislamiento entre usuarios, migraciones y reversiones (npm run test:rls)
 scripts/         Importadores (lib/ comparte el inicio de sesión) y probar-rls.mjs
 docs/
-  DISENO.md        Propuesta de diseño
-  THREAT_MODEL.md  Modelo de amenazas
+  DISENO.md              Propuesta de diseño
+  ARMARIOS_Y_VIAJES.md   Diseño de armarios múltiples y viajes
+  THREAT_MODEL.md        Modelo de amenazas
 ```
 
 ---
@@ -328,7 +336,9 @@ Cuando algo se bloquea, la app dice qué regla lo impide, p. ej. *“Regla de ti
 
 **Sin conexión:** todo se lee y escribe en IndexedDB; los cambios esperan en una cola y se envían en orden al volver internet. El *service worker* guarda la app para abrirla sin red.
 
-Detalle completo en [`docs/DISENO.md`](docs/DISENO.md).
+**Armarios y viajes:** cada prenda guarda en qué armario está, y la base lo garantiza aunque una versión anterior de la app no lo envíe. Una maleta es una lista de referencias a prendas. Ni quitar una prenda de la maleta, ni moverla de armario, ni borrar un viaje borra prendas.
+
+Detalle completo en [`docs/DISENO.md`](docs/DISENO.md) y, para armarios y viajes, en [`docs/ARMARIOS_Y_VIAJES.md`](docs/ARMARIOS_Y_VIAJES.md).
 
 ---
 

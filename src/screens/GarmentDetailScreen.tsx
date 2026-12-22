@@ -1,6 +1,6 @@
 // Ficha de prenda: datos, con qué combina (y excepciones) y estadísticas.
 
-import { Archive, ArchiveRestore, Check, CheckSquare, CircleSlash, Pencil, RotateCcw, Sparkles, Trash2, WashingMachine, X } from 'lucide-react';
+import { Archive, ArchiveRestore, ArrowRightLeft, Check, CheckSquare, CircleSlash, Pencil, RotateCcw, Sparkles, Trash2, WashingMachine, X } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { wardrobePath } from '../app/wardrobeView';
@@ -15,9 +15,11 @@ import { formatLongDate, relativeDays } from '../domain/dates';
 import { usesLeft } from '../domain/laundry';
 import { CLIMATE_LABELS, STATUS_LABELS, WARMTH_LABELS, type Garment } from '../domain/types';
 import { useCatalogIndex } from '../ui/CatalogContext';
+import { useClosetIndex } from '../ui/ClosetContext';
 import { EmptyState, Loading, Page, SearchInput, Segmented, Tabs, normalize } from '../ui/common';
 import { useFeedback } from '../ui/feedback';
 import { ColorSwatch, GarmentPhoto, GarmentRow, StatusBadge } from '../ui/GarmentViews';
+import { MoveGarmentsSheet } from '../ui/MoveGarmentsSheet';
 import { Sheet } from '../ui/Sheet';
 
 type Tab = 'info' | 'compat' | 'stats';
@@ -63,16 +65,21 @@ export function GarmentDetailScreen() {
 
 function InfoTab({ g }: { g: Garment }) {
   const idx = useCatalogIndex();
+  const closets = useClosetIndex();
   const navigate = useNavigate();
   const gen = useGeneratorState();
   const { confirm, toast } = useFeedback();
+  const [moving, setMoving] = useState(false);
   const left = usesLeft(g);
   const position = idx.positionOfType(g.type_id);
+  const closet = closets.closetOf(g);
+  // El generador solo usa el armario actual.
+  const inCurrent = closets.inCurrent(g);
 
   const remove = async () => {
     const ok = await confirm({
       title: `¿Eliminar “${g.name}”?`,
-      message: 'Se borra la prenda y su foto, y se quita de tus outfits guardados. Si solo ya no la usas, mejor archívala: así conservas su historial.',
+      message: 'Se borra la prenda y su foto, y se quita de tus outfits guardados y de tus viajes. Si solo ya no la usas, mejor archívala: así conservas su historial.',
       confirmText: 'Eliminar',
       danger: true,
     });
@@ -119,6 +126,16 @@ function InfoTab({ g }: { g: Garment }) {
         </dd>
         <dt>Estado</dt>
         <dd>{STATUS_LABELS[g.status]}</dd>
+        {closets.multi && closet && (
+          <>
+            <dt>Armario</dt>
+            <dd>
+              {closet.name}
+              {closet.location && <span className="muted"> · {closet.location}</span>}
+              {closet.id === closets.current?.id && <span className="muted"> (actual)</span>}
+            </dd>
+          </>
+        )}
         {g.notes && (
           <>
             <dt>Notas</dt>
@@ -130,7 +147,7 @@ function InfoTab({ g }: { g: Garment }) {
       </dl>
 
       <div className="stack">
-        {g.status === 'available' && (
+        {g.status === 'available' && inCurrent && (
           <button
             className="btn primary block"
             onClick={() => {
@@ -140,6 +157,16 @@ function InfoTab({ g }: { g: Garment }) {
             }}
           >
             <Sparkles /> Generar un outfit con esta prenda
+          </button>
+        )}
+        {g.status === 'available' && !inCurrent && closet && (
+          <p className="hint center">
+            Está en «{closet.name}». Generar usa solo «{closets.current?.name}»: muévela o cambia el armario predeterminado en Ajustes.
+          </p>
+        )}
+        {closets.multi && (
+          <button className="btn block" onClick={() => setMoving(true)}>
+            <ArrowRightLeft /> Mover a otro armario
           </button>
         )}
         <div className="btn-row">
@@ -166,6 +193,7 @@ function InfoTab({ g }: { g: Garment }) {
           <Trash2 /> Eliminar prenda
         </button>
       </div>
+      {moving && <MoveGarmentsSheet garments={[g]} onClose={() => setMoving(false)} />}
     </div>
   );
 }

@@ -226,7 +226,7 @@ p {
   /* La barra ocupa todo el ancho, pero las pestañas quedan bajo la columna de contenido. */
   padding-inline: max(0px, calc((100% - var(--content-max)) / 2));
   display: grid;
-  grid-template-columns: repeat(5, 1fr);
+  grid-template-columns: repeat(6, 1fr);
   background: color-mix(in srgb, var(--surface) 92%, transparent);
   backdrop-filter: saturate(1.4) blur(14px);
   -webkit-backdrop-filter: saturate(1.4) blur(14px);
@@ -1952,11 +1952,11 @@ a.list-item:active {
    amplía solo hacia donde miden menos de --touch-min. :where() no suma
    especificidad, así que cualquier regla que ya posicione el botón gana. */
 @media (pointer: coarse) {
-  :where(.icon-btn, .btn.sm, .chip, .sync-pill, button.spread, .segmented button, .row-main, .matrix-cell) {
+  :where(.icon-btn, .btn.sm, .chip, .sync-pill, button.spread, .segmented button, .row-main, .matrix-cell, .toast button) {
     position: relative;
   }
 
-  :where(.icon-btn, .btn.sm, .chip, .sync-pill, button.spread, .segmented button, .row-main, .matrix-cell)::after {
+  :where(.icon-btn, .btn.sm, .chip, .sync-pill, button.spread, .segmented button, .row-main, .matrix-cell, .toast button)::after {
     content: '';
     position: absolute;
     inset: min(0px, calc((100% - var(--touch-min)) / 2));
@@ -2027,4 +2027,74 @@ a.list-item:active {
   align-items: center;
   justify-content: space-between;
   gap: 6px 12px;
+}
+
+/* ─── Armarios y viajes ──────────────────────────────────────────────── */
+
+/* "Usa solo «Casa»" (solo con varios armarios). */
+.closet-note {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 12px;
+  padding: 8px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  font-size: 0.85rem;
+  color: var(--text-muted);
+}
+
+.stack-lg > .closet-note,
+.stack > .closet-note {
+  margin: 0;
+}
+
+.closet-note svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+
+.closet-note a {
+  flex: none;
+  font-weight: 600;
+}
+
+/* Armario de origen sobre la foto de la prenda. */
+.badge.closet {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  background: color-mix(in srgb, var(--surface) 88%, transparent);
+  color: var(--text);
+  box-shadow: 0 1px 4px rgb(var(--shadow-color, 0 0 0) / 14%);
+}
+
+.garment-card .corner > span:first-child {
+  min-width: 0;
+  display: flex;
+}
+
+.trip-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  text-decoration: none;
+  color: inherit;
+}
+
+.trip-card h3 {
+  min-width: 0;
+}
+
+.trip-card.past {
+  opacity: 0.75;
+}
+
+.trip-day {
+  scroll-margin-top: calc(var(--header-h, 56px) + 12px);
+}
+
+.trip-outfit {
+  align-items: center;
 }

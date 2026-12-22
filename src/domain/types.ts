@@ -71,6 +71,47 @@ export interface Garment extends SyncedRow {
   photo_path: string | null;
   stats_reset_at: ISODateTime | null;
   is_sample: boolean;
+  /**
+   * Armario donde está. Opcional: las filas de antes de los armarios no lo
+   * traen hasta que se vuelven a descargar. Sin valor (o con un armario que ya
+   * no existe), la prenda cuenta como del armario actual, igual que en el
+   * servidor (ver docs/ARMARIOS_Y_VIAJES.md).
+   */
+  closet_id?: UUID | null;
+}
+
+/** Armario físico (casa, casa de playa, oficina…). */
+export interface Closet extends SyncedRow {
+  id: UUID;
+  name: string;
+  location: string | null;
+  sort_order: number;
+}
+
+/** Viaje: su maleta guarda referencias a prendas de cualquier armario. */
+export interface Trip extends SyncedRow {
+  id: UUID;
+  name: string;
+  /** Duración en días (1–365). Con las dos fechas, coincide con ellas. */
+  days: number;
+  start_date: ISODate | null;
+  end_date: ISODate | null;
+  notes: string | null;
+  /** La maleta: prendas que llevas (no se mueven ni se copian). */
+  suitcase_garment_ids: UUID[];
+}
+
+/** Outfit planeado para un día del viaje (aparte de los outfits guardados). */
+export interface TripOutfit extends SyncedRow {
+  id: UUID;
+  trip_id: UUID;
+  /** Día del viaje, de 1 a `trip.days`. */
+  day_number: number;
+  name: string | null;
+  garment_ids: UUID[];
+  /** Outfit guardado del que salió, si salió de uno (solo informativo). */
+  source_outfit_id: UUID | null;
+  sort_order: number;
 }
 
 /** Nivel 1. style_a < style_b. */
@@ -183,6 +224,8 @@ export interface UserPrefs {
 
 export interface UserSettings extends SyncedRow {
   prefs: Partial<UserPrefs>;
+  /** Armario predeterminado (el que usan Armario, Generar, Cesto y Análisis). */
+  default_closet_id?: UUID | null;
 }
 
 export const DEFAULT_PREFS: UserPrefs = {

@@ -10,6 +10,7 @@ import { createGarment, setGarmentPhoto, updateGarment, type GarmentDraft } from
 import { PALETTE } from '../domain/colors';
 import { CLIMATE_LABELS, STATUS_LABELS, WARMTH_LABELS, type Climate, type Garment, type GarmentStatus, type Warmth } from '../domain/types';
 import { useCatalogIndex } from '../ui/CatalogContext';
+import { useClosetIndex } from '../ui/ClosetContext';
 import { Chip, Loading, NumberStepper, Page, Segmented } from '../ui/common';
 import { useFeedback } from '../ui/feedback';
 import { GarmentPhoto } from '../ui/GarmentViews';
@@ -32,6 +33,7 @@ export function GarmentFormScreen() {
 
 function GarmentForm({ existing }: { existing: Garment | null }) {
   const idx = useCatalogIndex();
+  const closets = useClosetIndex();
   const navigate = useNavigate();
   const { toast } = useFeedback();
   const nameRef = useRef<HTMLInputElement>(null);
@@ -41,6 +43,10 @@ function GarmentForm({ existing }: { existing: Garment | null }) {
   const [touched, setTouched] = useState(false);
   const [busy, setBusy] = useState(false);
   const [savedCount, setSavedCount] = useState(0);
+  // Armario de las prendas nuevas: el actual, salvo que elijas otro (se
+  // conserva con "Guardar y agregar otra"). Al editar se usa "Mover".
+  const [closetId, setClosetId] = useState<string | null>(() => closets.current?.id ?? null);
+  const closetName = closetId && closetId !== closets.current?.id ? closets.byId.get(closetId)?.name : undefined;
 
   const previewUrl = useMemo(() => (photo ? URL.createObjectURL(photo) : null), [photo]);
   useEffect(() => () => void (previewUrl && URL.revokeObjectURL(previewUrl)), [previewUrl]);
@@ -77,9 +83,10 @@ function GarmentForm({ existing }: { existing: Garment | null }) {
         navigate(`/guardarropa/${g.id}`, { replace: true });
         return;
       }
-      const g = await createGarment(draft, photo);
+      const g = await createGarment(draft, photo, closetId);
+      const where = closetName ? ` en «${closetName}»` : '';
       if (andContinue) {
-        toast(`“${g.name}” guardada. Sigue con la siguiente.`);
+        toast(`“${g.name}” guardada${where}. Sigue con la siguiente.`);
         setSavedCount((n) => n + 1);
         setDraft((d) => ({ ...d, name: '', color: null, notes: null }));
         setPhoto(null);
@@ -87,7 +94,7 @@ function GarmentForm({ existing }: { existing: Garment | null }) {
         window.scrollTo({ top: 0, behavior: 'smooth' });
         setTimeout(() => nameRef.current?.focus(), 50);
       } else {
-        toast(`“${g.name}” guardada`);
+        toast(`“${g.name}” guardada${where}`);
         navigate(`/guardarropa/${g.id}`, { replace: true });
       }
     } catch (e) {
@@ -155,6 +162,20 @@ function GarmentForm({ existing }: { existing: Garment | null }) {
           />
           {touched && errors.name && <span className="error-text">{errors.name}</span>}
         </div>
+
+        {!existing && closets.multi && (
+          <div className="field">
+            <label htmlFor="g-closet">Armario</label>
+            <select id="g-closet" className="select" value={closetId ?? ''} onChange={(e) => setClosetId(e.target.value || null)}>
+              {closets.closets.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                  {c.id === closets.current?.id ? ' (actual)' : ''}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
 
         <div className="field">
           <label htmlFor="g-type">Tipo *</label>
